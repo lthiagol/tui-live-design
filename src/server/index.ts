@@ -132,6 +132,12 @@ interface McpEntry {
   lastSeen: number;
   /** R2-H1: in-flight requests — lets wait_for_feedback pin its own socket */
   pending: Array<{ socket: import("node:net").Socket; done: boolean }>;
+  /** ISSUE-1: tail of the per-session request gate (see handleMcp) */
+  queue?: Promise<void>;
+  /** ISSUE-1: per-request force-release, fired when the client cancels that
+   * request (a cancelled request's transport promise never settles — the SDK
+   * discards its result — so the gate must not wait for it). */
+  cancelHooks?: Map<unknown, () => void>;
 }
 const mcpSessions = new Map<string, McpEntry>();
 setInterval(() => {
@@ -148,6 +154,44 @@ setInterval(() => {
     }
   }
 }, 60_000).unref();
+
+/** ISSUE-1: ids of the JSON-RPC REQUESTS carried by this POST body
+ * (method + id). Notification-only POSTs (no id — e.g. notifications/initialized,
+ * notifications/cancelled) take the transport's 202 path and skip the
+ * per-session request gate, so client cancellation stays live. */
+function mcpRequestIds(body: unknown): unknown[] {
+  const msgs = Array.isArray(body) ? body : [body];
+  return msgs
+    .filter(
+      (m) =>
+        m !== null && typeof m === "object" &&
+        typeof (m as { method?: unknown }).method === "string" &&
+        (m as { id?: unknown }).id !== undefined &&
+        (m as { id?: unknown }).id !== null,
+    )
+    .map((m) => (m as { id: unknown }).id);
+}
+
+/** ISSUE-1: how long ONE queued turn may stay unsettled before the gate
+ * releases anyway. Must exceed the 120s wait_for_feedback cap so legitimate
+ * long-polls always finish inside the window. */
+const TURN_DEADMAN_MS = 150_000;
+
+/** ISSUE-1 deadman: a promise that resolves after `ms` (timer unref'd — it
+ * must never hold the event loop open), plus a cancel to stop the timer when
+ * the turn settles on its own. Converts a never-settling transport promise
+ * from a permanent session wedge into delayed recovery. */
+function deadman(ms: number): { promise: Promise<void>; cancel: () => void } {
+  let timer: NodeJS.Timeout | undefined;
+  const promise = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      console.log(`[mcp] gate deadman fired after ${ms}ms — releasing a turn whose transport promise never settled`);
+      resolve();
+    }, ms);
+    timer.unref();
+  });
+  return { promise, cancel: () => clearTimeout(timer) };
+}
 
 async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const sessionId = req.headers["mcp-session-id"] as string | undefined;
@@ -200,7 +244,84 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
 
   try {
     const body = req.method === "POST" ? await readJsonBody(req) : undefined;
-    await requestContext.run({ pendingEntry }, () => entry.transport.handleRequest(req, res, body));
+    const transport = entry.transport;
+    const handle = () =>
+      requestContext.run({ pendingEntry }, () => transport.handleRequest(req, res, body));
+    // ISSUE-1: the transport routes JSON-RPC responses by request id through
+    // maps SHARED across every connection of this session, so overlapping
+    // POSTs (id reuse, pipelining) can cross-route or drop an answer — the
+    // field saw mutations apply while their HTTP answers came back empty.
+    // Contract: a JSON-RPC request on a session is processed to completion
+    // (its answer written) before the next one starts — a mutation that
+    // applied can never lose its body.
+    //
+    // Notification-only POSTs skip the gate (202 path) so cancellation stays
+    // live: a notifications/cancelled POST force-releases the gate slot of
+    // the request it cancels, because the SDK DISCARDS a cancelled request's
+    // result — its HTTP answer is never written and the transport promise
+    // never settles (verified live), so without the release the gate would
+    // deadlock the session after every cancelled request.
+    //
+    // Each turn is additionally bounded by a deadman timer (150s > the 120s
+    // wait_for_feedback cap): a transport promise that never settles can
+    // only DELAY the queue, never wedge it permanently. Known gaps that rely
+    // on the deadman instead of the cancel hook (accepted, documented only):
+    // a cancel whose target POST is still reading its body (hook not yet
+    // registered), a notifications/cancelled bundled INSIDE a batched POST
+    // with a request (hook-firing lives only on the notification-only path),
+    // and a client abort without any cancel notification.
+    const ids = req.method === "POST" && body !== undefined ? mcpRequestIds(body) : [];
+    if (ids.length > 0) {
+      const prev = entry.queue ?? Promise.resolve();
+      let releaseCancelled!: () => void;
+      const cancelled = new Promise<void>((release) => { releaseCancelled = release; });
+      let started = false;
+      // released-before-start: the turn must never execute late (a zombie
+      // handler would run against the already-ended 503 response — with a
+      // fresh non-aborted signal, a zombie wait_for_feedback could even
+      // consume a genuine user batch into a dead response).
+      let abandoned = false;
+      const handleTurn = () => {
+        if (abandoned) return;
+        started = true;
+        const dm = deadman(TURN_DEADMAN_MS);
+        return Promise.race([handle(), dm.promise]).finally(() => dm.cancel());
+      };
+      const turn = prev.then(handleTurn, handleTurn); // a failed predecessor must not stall the queue
+      turn.catch(() => {}); // a cancelled request's husk may reject late — nobody is awaiting it
+      const settled = Promise.race([turn, cancelled]);
+      entry.queue = settled.then(
+        () => {},
+        () => {},
+      );
+      entry.cancelHooks ??= new Map();
+      for (const id of ids) entry.cancelHooks.set(id, releaseCancelled);
+      try {
+        await settled;
+      } finally {
+        for (const id of ids) {
+          if (entry.cancelHooks.get(id) === releaseCancelled) entry.cancelHooks.delete(id);
+        }
+        // A cancel can fire while this request is still QUEUED (hook fires
+        // before the turn starts). Then handle() never runs and never ends
+        // the response — end it here so the client doesn't leak the socket.
+        // abandoned goes FIRST: when the predecessor settles, handleTurn must
+        // refuse to run — the server never processes a refused request.
+        if (!started && !res.writableEnded) {
+          abandoned = true;
+          endError(res, 503, "request cancelled before it started — retry");
+        }
+      }
+    } else {
+      await handle();
+      if (
+        body !== null && typeof body === "object" &&
+        (body as { method?: unknown }).method === "notifications/cancelled"
+      ) {
+        const requestId = (body as { params?: { requestId?: unknown } }).params?.requestId;
+        if (requestId !== undefined) entry.cancelHooks?.get(requestId)?.();
+      }
+    }
   } catch (err) {
     console.error("[mcp] request error:", err instanceof Error ? err.message : err);
     endError(res, 400, "bad request");

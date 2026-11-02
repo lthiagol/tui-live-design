@@ -10,6 +10,7 @@ import type {
   Revision,
   SelectionRef,
   ServerMessage,
+  TuiNode,
   TuiSpec,
   UserMessage,
 } from "../shared/spec.js";
@@ -39,6 +40,31 @@ function parseRect(v: unknown): CellRect | null {
   return x === null || y === null || w === null || h === null ? null : { x, y, w, h };
 }
 
+/**
+ * ISSUE-4: attach `previous` spec's annotations to same-id nodes of
+ * `candidate` that don't set their own (an explicit annotation in the
+ * replacement wins). Annotations whose target id vanished from the
+ * candidate are dropped. Mutates `candidate` in place (it is a fresh
+ * parsed object at every call site).
+ */
+function carryAnnotations(candidate: TuiSpec, previous: TuiSpec): void {
+  const previousNotes = new Map<string, string>();
+  const collect = (n: TuiNode): void => {
+    if (n.annotation !== undefined) previousNotes.set(n.id, n.annotation);
+    for (const child of n.children ?? []) collect(child);
+  };
+  collect(previous.root);
+  if (previousNotes.size === 0) return;
+  const attach = (n: TuiNode): void => {
+    if (n.annotation === undefined) {
+      const note = previousNotes.get(n.id);
+      if (note !== undefined) n.annotation = note;
+    }
+    for (const child of n.children ?? []) attach(child);
+  };
+  attach(candidate.root);
+}
+
 /** One blocked wait_for_feedback consumer. Exactly one waiter receives each batch. */
 interface Waiter {
   deliver: (messages: UserMessage[]) => void;
@@ -51,6 +77,14 @@ export interface AgentUpdateInput {
   note?: string;
   /** optimistic concurrency: reject if the design moved since the agent read it */
   baseRev?: number;
+  /**
+   * ISSUE-4: full-spec replacement mode — carry annotations from the current
+   * spec onto same-id nodes of the replacement, so a redesign that keeps
+   * element ids never silently loses their notes. Only update_design's spec
+   * mode sets this; load_design replaces everything (annotations included)
+   * and must not inherit stale notes.
+   */
+  carryAnnotations?: boolean;
 }
 
 export interface AgentUpdateResult {
@@ -328,6 +362,7 @@ export class Session {
       candidate = result.spec;
     } else if (input.spec !== undefined) {
       candidate = input.spec as TuiSpec;
+      if (input.carryAnnotations) carryAnnotations(candidate, this.spec);
     } else {
       return { ok: false, error: "provide ops or spec" };
     }

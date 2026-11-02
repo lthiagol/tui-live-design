@@ -137,6 +137,9 @@ export function createMcpServer(deps: {
         "applied to the current spec in order. Preferred for incremental changes.\n" +
         "- `spec`: a complete TuiSpec replacement (for redesigns). " +
         "Always get_design first. Keep node ids stable when editing existing elements. " +
+        "A spec replacement CARRIES existing annotations onto element ids that survive " +
+        "the replacement — omitting them from the spec does not clear them; clearing an " +
+        "annotation requires an annotate op with text:null. " +
         "The result is validated: out-of-bounds or misplaced nodes are REJECTED with " +
         "actionable errors — fix and retry.",
       inputSchema: {
@@ -179,6 +182,9 @@ export function createMcpServer(deps: {
         ops: ops as PatchOp[] | undefined,
         note: note ?? mode,
         baseRev: base_rev,
+        // ISSUE-4: full-spec replacements keep annotations whose element ids
+        // survived (ids are the contract); ops edits manage them explicitly.
+        carryAnnotations: ops === undefined,
       });
       if (!reply.ok) {
         return {
@@ -250,7 +256,11 @@ export function createMcpServer(deps: {
         "dragged on empty canvas space (cell rects with no element yet — often a " +
         "request to build something there). Clicks alone do not wake this: the user " +
         "batches deliberately. If timedOut is true, call again to keep waiting. " +
-        "Use this after every update_design, and answer questions via send_message.",
+        "Use this after every update_design, and answer questions via send_message. " +
+        "TIMING: this call long-polls — it holds the HTTP request open for up to " +
+        "timeout_ms, so your HTTP client timeout must be set ABOVE the wait window. " +
+        "The server effectively caps the wait at ~2 minutes regardless of a larger " +
+        "timeout_ms; when it returns timedOut, just call again.",
       inputSchema: {
         timeout_ms: z
           .number()

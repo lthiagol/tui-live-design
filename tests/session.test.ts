@@ -97,6 +97,46 @@ describe("applyAgentUpdate (the single mutation funnel)", () => {
   });
 });
 
+describe("annotation carry-over on full-spec replacement (ISSUE-4)", () => {
+  it("carries annotations onto stable ids and drops vanished ones", () => {
+    const s = sessionWith(makeSpec());
+    expect(s.applyAgentUpdate({ ops: [{ op: "annotate", id: "btn", text: "keep me" }] }).ok).toBe(true);
+    expect(s.applyAgentUpdate({ ops: [{ op: "annotate", id: "box", text: "doomed" }] }).ok).toBe(true);
+    // replacement keeps "btn" but removes "box" entirely
+    const replaced = makeSpec();
+    replaced.root.children!.splice(0, 1);
+    const r = s.applyAgentUpdate({ spec: replaced, carryAnnotations: true });
+    expect(r.ok).toBe(true);
+    expect(s.spec.root.children!).toHaveLength(1);
+    expect(s.spec.root.children![0]!.id).toBe("btn");
+    expect(s.spec.root.children![0]!.annotation).toBe("keep me"); // carried over
+  });
+
+  it("an explicit annotation in the replacement wins over the carried one", () => {
+    const s = sessionWith(makeSpec());
+    expect(s.applyAgentUpdate({ ops: [{ op: "annotate", id: "btn", text: "old" }] }).ok).toBe(true);
+    const replaced = makeSpec();
+    replaced.root.children![1]!.annotation = "new";
+    expect(s.applyAgentUpdate({ spec: replaced, carryAnnotations: true }).ok).toBe(true);
+    expect(s.spec.root.children![1]!.annotation).toBe("new");
+  });
+
+  it("without the flag, replacement behaves exactly as before (load_design path)", () => {
+    const s = sessionWith(makeSpec());
+    expect(s.applyAgentUpdate({ ops: [{ op: "annotate", id: "btn", text: "gone" }] }).ok).toBe(true);
+    expect(s.applyAgentUpdate({ spec: makeSpec(), note: "load" }).ok).toBe(true);
+    expect(s.spec.root.children![1]!.annotation).toBeUndefined();
+  });
+
+  it("annotate ops still set and remove annotations directly", () => {
+    const s = sessionWith(makeSpec());
+    expect(s.applyAgentUpdate({ ops: [{ op: "annotate", id: "btn", text: "note" }] }).ok).toBe(true);
+    expect(s.spec.root.children![1]!.annotation).toBe("note");
+    expect(s.applyAgentUpdate({ ops: [{ op: "annotate", id: "btn", text: null }] }).ok).toBe(true);
+    expect(s.spec.root.children![1]!.annotation).toBeUndefined();
+  });
+});
+
 describe("wait_for_feedback queue (H1/R2-H1)", () => {
   it("delivers the whole pending batch atomically to exactly one waiter (FIFO)", async () => {
     const s = sessionWith(makeSpec());
