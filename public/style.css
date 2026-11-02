@@ -80,6 +80,24 @@ body {
   color: var(--accent);
 }
 
+/* cell-grid toggle (same unset-button pattern as #design-new) */
+#toggle-grid {
+  all: unset;
+  cursor: pointer;
+  float: right;
+  color: var(--dim);
+  font-size: 11px;
+  padding: 0 2px;
+}
+
+#toggle-grid:hover {
+  color: var(--fg);
+}
+
+#toggle-grid.active {
+  color: var(--accent);
+}
+
 /* thread */
 #thread {
   flex: 1;
@@ -287,6 +305,23 @@ body {
   line-height: 1;
   color: var(--fg);
   overflow: hidden;
+}
+
+/* faint terminal cell matrix, painted under the nodes; --border follows the
+   active theme preset (applyTheme), so the grid recolors with it */
+.cell-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --grid-line: color-mix(in srgb, var(--border) 55%, transparent);
+  /* layers 1-2: cell tiles (background-size set from CELL in main.ts);
+     layers 3-4: the right/bottom edge lines the tiles can't reach */
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to left, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to top, var(--grid-line) 1px, transparent 1px);
+  background-repeat: repeat, repeat, no-repeat, no-repeat;
 }
 
 /* every spec node is an absolutely-positioned cell-aligned box */

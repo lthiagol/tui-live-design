@@ -76,6 +76,40 @@ function rectStyle(r: CellRect): Partial<CSSStyleDeclaration> {
 
 const termEl = document.getElementById("term") as HTMLElement;
 
+// ------------------------------------------------------- cell-grid overlay
+
+/** faint cell-matrix overlay painted UNDER the nodes (pointer-events: none);
+ *  lives inside #term so a future CSS-transform zoom scales it for free. */
+const gridEl = document.createElement("div");
+gridEl.className = "cell-grid";
+
+const GRID_KEY = "tui-grid";
+let gridOn = true;
+try {
+  gridOn = localStorage.getItem(GRID_KEY) !== "off";
+} catch {
+  // storage unavailable — default on, no persistence
+}
+
+const gridToggle = document.getElementById("toggle-grid") as HTMLButtonElement;
+
+function applyGrid() {
+  gridEl.style.display = gridOn ? "block" : "none";
+  gridToggle.setAttribute("aria-pressed", String(gridOn));
+  gridToggle.classList.toggle("active", gridOn);
+}
+
+gridToggle.addEventListener("click", () => {
+  gridOn = !gridOn;
+  try {
+    localStorage.setItem(GRID_KEY, gridOn ? "on" : "off");
+  } catch {
+    // storage unavailable — toggle still works for this page load
+  }
+  applyGrid();
+});
+applyGrid();
+
 function styleOf(node: TuiNode): Partial<CSSStyleDeclaration> {
   const s = node.style ?? {};
   const out: Partial<CSSStyleDeclaration> = {};
@@ -170,6 +204,12 @@ function render(spec: TuiSpec) {
   termEl.style.width = `${px(spec.term.cols * CELL.w)}px`;
   termEl.style.height = `${px(spec.term.rows * CELL.h)}px`;
   termEl.replaceChildren(renderNode(spec.root));
+  // grid goes first so it paints under every .node (same stacking level, DOM order)
+  termEl.prepend(gridEl);
+  const tile = `${px(CELL.w)}px ${px(CELL.h)}px`;
+  gridEl.style.backgroundSize = `${tile}, ${tile}, 100% 100%, 100% 100%`;
+  // replaceChildren orphans dragEl — re-attach so region drags still render
+  termEl.append(dragEl);
   // spec may have changed under our selection — prune ids that no longer exist
   for (const id of [...selected]) {
     if (!currentSpec || !findNode(currentSpec.root, id)) {
