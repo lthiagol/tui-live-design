@@ -14,7 +14,7 @@
         <select id="design-select"></select>
         <button type="button" id="design-new" title="create a new design">＋</button>
       </div>
-      <div id="rev-label"><span id="design-label"></span> · rev <span id="rev-num">–</span><button type="button" id="toggle-grid" title="toggle cell grid overlay" aria-pressed="true">▦ grid</button></div>
+      <div id="rev-label"><span id="design-label"></span> · rev <span id="rev-num">–</span><button type="button" id="toggle-fit" title="toggle fit-to-viewport scaling" aria-pressed="true">Fit</button><button type="button" id="toggle-grid" title="toggle cell grid overlay" aria-pressed="true">▦ grid</button></div>
 
       <section id="thread" aria-label="design thread"></section>
 
@@ -36,7 +36,9 @@
     </aside>
 
     <main id="stage">
-      <div id="term"></div>
+      <!-- wrapper sized to the SCALED canvas: transform doesn't change layout
+           flow, so this keeps #stage's centering + scroll honest -->
+      <div id="term-scaler"><div id="term"></div></div>
     </main>
 
     <script type="module" src="/app.js"></script>

@@ -75,6 +75,83 @@ function rectStyle(r: CellRect): Partial<CSSStyleDeclaration> {
 // ---------------------------------------------------------------- renderer
 
 const termEl = document.getElementById("term") as HTMLElement;
+const stageEl = document.getElementById("stage") as HTMLElement;
+const scalerEl = document.getElementById("term-scaler") as HTMLElement;
+
+// -------------------------------------------------- fit-to-viewport scaling
+
+// ISSUE-6: shrink-to-fit. `scale` is the CURRENT transform on #term; all
+// pointer→cell math divides by CELL * scale (see cellFromEvent). Fit never
+// upscales — scale is clamped to <= 1.
+const FIT_KEY = "tui-fit";
+/** floor for the fit computation: never scale to (or toward) zero — a
+ * degenerate zero-content #stage would otherwise yield 0/Infinity and poison
+ * every pointer→cell coordinate derived from the transform */
+const MIN_FIT_SCALE = 0.05;
+let fitMode = true;
+let scale = 1;
+try {
+  fitMode = localStorage.getItem(FIT_KEY) !== "off";
+} catch {
+  // storage unavailable — default on, no persistence
+}
+
+const fitToggle = document.getElementById("toggle-fit") as HTMLButtonElement;
+
+function applyFitUi() {
+  fitToggle.textContent = fitMode ? "Fit" : "100%";
+  fitToggle.setAttribute("aria-pressed", String(fitMode));
+  fitToggle.classList.toggle("active", fitMode);
+  fitToggle.title = fitMode
+    ? "fit-to-viewport scaling is ON — click for 100%"
+    : "canvas at 100% — click for fit-to-viewport";
+}
+
+/** Largest scale <= 1 that fits the current spec into #stage's content box
+ * (1 when it already fits). Measures with scrollbars suppressed so a stale
+ * scrollbar from a previous 100% layout can't skew the computation. */
+function fitScaleFor(needW: number, needH: number): number {
+  stageEl.style.overflow = "hidden";
+  const cs = getComputedStyle(stageEl);
+  const availW = Math.max(0, stageEl.clientWidth - (parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)));
+  const availH = Math.max(0, stageEl.clientHeight - (parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)));
+  stageEl.style.overflow = "";
+  return Math.min(1, availW / needW, availH / needH);
+}
+
+/** Apply the current mode to #term + #term-scaler. Called from render() (spec
+ * or CELL size may have changed), on window resize, and on mode toggle. */
+function applyScale() {
+  const spec = currentSpec;
+  if (!spec) return;
+  const needW = spec.term.cols * CELL.w;
+  const needH = spec.term.rows * CELL.h;
+  scale = fitMode ? fitScaleFor(needW, needH) : 1;
+  // degenerate zero-content #stage (avail 0) would compute 0/Infinity — a
+  // zero/negative scale poisons every pointer→cell coordinate downstream
+  scale = Math.max(scale, MIN_FIT_SCALE);
+  termEl.style.transform = `scale(${scale})`;
+  // wrapper reserves the SCALED size — transform alone would leave dead
+  // scroll space at the unscaled layout size
+  scalerEl.style.width = `${px(needW * scale)}px`;
+  scalerEl.style.height = `${px(needH * scale)}px`;
+}
+
+fitToggle.addEventListener("click", () => {
+  fitMode = !fitMode;
+  try {
+    localStorage.setItem(FIT_KEY, fitMode ? "on" : "off");
+  } catch {
+    // storage unavailable — toggle still works for this page load
+  }
+  applyFitUi();
+  applyScale();
+});
+applyFitUi();
+
+window.addEventListener("resize", () => {
+  if (fitMode) applyScale();
+});
 
 // ------------------------------------------------------- cell-grid overlay
 
@@ -210,6 +287,7 @@ function render(spec: TuiSpec) {
   gridEl.style.backgroundSize = `${tile}, ${tile}, 100% 100%, 100% 100%`;
   // replaceChildren orphans dragEl — re-attach so region drags still render
   termEl.append(dragEl);
+  applyScale(); // spec dims or CELL size may have changed — recompute fit
   // spec may have changed under our selection — prune ids that no longer exist
   for (const id of [...selected]) {
     if (!currentSpec || !findNode(currentSpec.root, id)) {
@@ -366,10 +444,12 @@ let dragStart: { cx: number; cy: number } | null = null;
 let lastDragRect: CellRect | null = null;
 
 function cellFromEvent(ev: MouseEvent): { cx: number; cy: number } {
+  // getBoundingClientRect is POST-transform: frame is the VISUAL (scaled)
+  // rect, so pointer offsets are visual px — divide by the SCALED cell size.
   const frame = termEl.getBoundingClientRect();
   return {
-    cx: Math.max(0, Math.floor((ev.clientX - frame.left) / CELL.w)),
-    cy: Math.max(0, Math.floor((ev.clientY - frame.top) / CELL.h)),
+    cx: Math.max(0, Math.floor((ev.clientX - frame.left) / (CELL.w * scale))),
+    cy: Math.max(0, Math.floor((ev.clientY - frame.top) / (CELL.h * scale))),
   };
 }
 

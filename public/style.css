@@ -80,8 +80,9 @@ body {
   color: var(--accent);
 }
 
-/* cell-grid toggle (same unset-button pattern as #design-new) */
-#toggle-grid {
+/* cell-grid + fit toggles (same unset-button pattern as #design-new) */
+#toggle-grid,
+#toggle-fit {
   all: unset;
   cursor: pointer;
   float: right;
@@ -90,11 +91,13 @@ body {
   padding: 0 2px;
 }
 
-#toggle-grid:hover {
+#toggle-grid:hover,
+#toggle-fit:hover {
   color: var(--fg);
 }
 
-#toggle-grid.active {
+#toggle-grid.active,
+#toggle-fit.active {
   color: var(--accent);
 }
 
@@ -295,8 +298,16 @@ body {
   padding: 24px;
 }
 
+/* fit-to-viewport: #term gets a JS-driven `transform: scale(s)` (origin top
+   left); the wrapper is sized to the SCALED dimensions so centering and
+   scrollbars reflect what is actually painted (transform ignores layout) */
+#term-scaler {
+  position: relative;
+}
+
 #term {
   position: relative;
+  transform-origin: 0 0;
   background: var(--term-bg);
   border-radius: 8px;
   box-shadow: 0 8px 32px rgb(0 0 0 / 0.45);
