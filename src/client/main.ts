@@ -4,6 +4,7 @@ import type {
   ClientMessage,
   SelectionRef,
   ServerMessage,
+  ThreadEntry,
   TuiNode,
   TuiSpec,
   UserMessage,
@@ -530,10 +531,11 @@ function send() {
   const selection = buildSelectionRefs();
   const hasRegions = regions.length > 0;
   if (!text && selection.length === 0 && !hasRegions) return;
-  wsSend({
+  const sent = wsSend({
     type: "user_message",
     message: { selection, regions: hasRegions ? [...regions] : undefined, text },
   });
+  if (!sent) return;
   input.value = "";
   clearSelection();
 }
@@ -641,34 +643,57 @@ function detailList(msg: UserMessage): HTMLElement {
   return details;
 }
 
-function renderUserMessage(msg: UserMessage) {
+/** `detail` carries selection/regions for live messages; replayed ones have none. */
+function userMessageEl(text: string, at: string, detail?: UserMessage): HTMLElement {
   const div = document.createElement("div");
   div.className = "msg msg-user";
   const head = document.createElement("div");
   head.className = "msg-head";
-  head.textContent = `you · ${timeOf(msg.at)}`;
+  head.textContent = `you · ${timeOf(at)}`;
   div.appendChild(head);
-  if (msg.text) {
+  if (text) {
     const body = document.createElement("div");
     body.className = "msg-body";
-    body.textContent = msg.text;
+    body.textContent = text;
     div.appendChild(body);
   }
-  if (msg.selection.length > 0 || (msg.regions?.length ?? 0) > 0) div.appendChild(detailList(msg));
-  addThreadEl(div);
+  if (detail && (detail.selection.length > 0 || (detail.regions?.length ?? 0) > 0)) {
+    div.appendChild(detailList(detail));
+  }
+  return div;
+}
+
+function agentMessageEl(kind: string, text: string, at: string): HTMLElement {
+  const div = document.createElement("div");
+  div.className = `msg msg-agent msg-${kind}`;
+  const head = document.createElement("div");
+  head.className = "msg-head";
+  head.textContent = `agent · ${kind} · ${timeOf(at)}`;
+  const body = document.createElement("div");
+  body.className = "msg-body";
+  body.textContent = text;
+  div.append(head, body);
+  return div;
+}
+
+function renderUserMessage(msg: UserMessage) {
+  addThreadEl(userMessageEl(msg.text, msg.at, msg));
 }
 
 function renderAgentMessage(msg: AgentMessage) {
-  const div = document.createElement("div");
-  div.className = `msg msg-agent msg-${msg.kind}`;
-  const head = document.createElement("div");
-  head.className = "msg-head";
-  head.textContent = `agent · ${msg.kind} · ${timeOf(msg.at)}`;
-  const body = document.createElement("div");
-  body.className = "msg-body";
-  body.textContent = msg.text;
-  div.append(head, body);
-  addThreadEl(div);
+  addThreadEl(agentMessageEl(msg.kind, msg.text, msg.at));
+}
+
+/** Replaces the whole thread with the server's persisted record (no duplicates on reconnect). */
+function renderHistory(entries: ThreadEntry[]) {
+  threadEl.replaceChildren(
+    ...entries.map((e) =>
+      e.who === "user"
+        ? userMessageEl(e.text, e.at)
+        : agentMessageEl(e.kind ?? "note", e.text, e.at),
+    ),
+  );
+  threadEl.scrollTop = threadEl.scrollHeight;
 }
 
 function renderSystem(text: string, at: string) {
@@ -685,17 +710,18 @@ let currentSpec: TuiSpec | null = null;
 const wsProtocol = location.protocol === "https:" ? "wss" : "ws";
 let ws: WebSocket;
 let reconnectDelay = 1000;
-let reconnects = 0;
 
-function wsSend(msg: ClientMessage) {
+/** Returns false when the socket is down; the caller keeps the composer intact. */
+function wsSend(msg: ClientMessage): boolean {
   if (ws.readyState !== WebSocket.OPEN) {
     renderSystem("not connected — message not sent (reconnecting…)", new Date().toISOString());
-    return;
+    return false;
   }
   ws.send(JSON.stringify(msg));
+  return true;
 }
 
-// M8: reconnect with backoff; the server resyncs us by sending the spec on open
+// M8: reconnect with backoff; the server resyncs us on open (spec, then thread history)
 function connect() {
   const qs = `?s=${encodeURIComponent(DESIGN)}${TOKEN ? `&token=${encodeURIComponent(TOKEN)}` : ""}`;
   ws = new WebSocket(`${wsProtocol}://${location.host}${qs}`);
@@ -713,6 +739,9 @@ function connect() {
         currentSpec = msg.spec;
         render(msg.spec);
         document.getElementById("rev-num")!.textContent = String(msg.rev);
+        break;
+      case "history":
+        renderHistory(msg.entries);
         break;
       case "user_message_echo":
         renderUserMessage(msg.message);
@@ -732,20 +761,11 @@ function connect() {
 
   ws.addEventListener("open", () => {
     console.log("connected to design server");
-    if (reconnects > 0) {
-      // R2-L5: messages broadcast while offline are gone — say so honestly
-      renderSystem(
-        "reconnected — messages sent while offline may be missing from this thread",
-        new Date().toISOString(),
-      );
-      reconnects = 0;
-    }
     reconnectDelay = 1000;
   });
 
   ws.addEventListener("close", () => {
     console.log(`disconnected — retrying in ${reconnectDelay}ms`);
-    reconnects++;
     setTimeout(connect, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, 15_000);
   });

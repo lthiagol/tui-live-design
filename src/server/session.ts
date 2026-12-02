@@ -10,6 +10,7 @@ import type {
   Revision,
   SelectionRef,
   ServerMessage,
+  ThreadEntry,
   TuiNode,
   TuiSpec,
   UserMessage,
@@ -260,6 +261,11 @@ export class Session {
     if (this.threadHistory.length > 200) this.threadHistory.splice(0, this.threadHistory.length - 200);
     this.onEmit({ type: "agent_message", message });
     return message;
+  }
+
+  /** Copy of the bounded thread, replayed to a browser on (re)connect. */
+  threadSnapshot(): ThreadEntry[] {
+    return this.threadHistory.map((e) => ({ ...e }));
   }
 
   private drain(): UserMessage[] {

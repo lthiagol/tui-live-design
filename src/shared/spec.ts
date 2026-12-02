@@ -133,9 +133,18 @@ export type ClientMessage = {
   message: { selection: SelectionRef[]; regions?: RegionRef[]; text: string };
 };
 
+/** One persisted thread entry, replayed on connect (text only, no selection). */
+export interface ThreadEntry {
+  who: "user" | "agent";
+  kind?: string;
+  text: string;
+  at: string;
+}
+
 /** Messages server -> browser */
 export type ServerMessage =
   | { type: "spec"; spec: TuiSpec; rev: number }
+  | { type: "history"; entries: ThreadEntry[] }
   | { type: "user_message_echo"; message: UserMessage }
   | { type: "agent_message"; message: AgentMessage }
   | { type: "system"; text: string; at: string }

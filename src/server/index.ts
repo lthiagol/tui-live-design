@@ -83,6 +83,8 @@ setInterval(() => {
       if (marked.__stale && ws.readyState === WebSocket.OPEN && ws.bufferedAmount < (1 << 18)) {
         marked.__stale = false;
         ws.send(JSON.stringify({ type: "spec", spec: session.spec, rev: session.rev }));
+        // thread frames skipped while stale are replayed here; the client replaces, so no duplicates
+        ws.send(JSON.stringify({ type: "history", entries: session.threadSnapshot() }));
       }
     }
   }
@@ -467,6 +469,7 @@ wss.on("connection", (ws: WebSocket, design: string) => {
   registry.getOrCreate(design).then((session) => {
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: "spec", spec: session.spec, rev: session.rev }));
+      ws.send(JSON.stringify({ type: "history", entries: session.threadSnapshot() }));
     }
   });
 

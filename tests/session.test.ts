@@ -221,3 +221,34 @@ describe("wait_for_feedback queue (H1/R2-H1)", () => {
     expect(ok.selection).toHaveLength(0);
   });
 });
+
+describe("thread replay snapshot (u2-history)", () => {
+  it("returns the thread in order with who/kind/text/at", () => {
+    const s = sessionWith(makeSpec());
+    s.addAgentMessage("hello", "question");
+    s.addAgentMessage("second", "summary");
+    const snap = s.threadSnapshot();
+    expect(snap.map((e) => [e.who, e.kind, e.text])).toEqual([
+      ["agent", "question", "hello"],
+      ["agent", "summary", "second"],
+    ]);
+  });
+
+  it("is a copy: mutating it leaves the live thread untouched", () => {
+    const s = sessionWith(makeSpec());
+    s.addAgentMessage("keep", "note");
+    const snap = s.threadSnapshot();
+    snap[0]!.text = "tampered";
+    snap.push({ who: "agent", text: "extra", at: "x" });
+    expect(s.threadHistory.map((e) => e.text)).toEqual(["keep"]);
+  });
+
+  it("is bounded to the last 200 entries", () => {
+    const s = sessionWith(makeSpec());
+    for (let i = 0; i < 250; i++) s.addAgentMessage(`msg ${i}`, "note");
+    const snap = s.threadSnapshot();
+    expect(snap).toHaveLength(200);
+    expect(snap[0]!.text).toBe("msg 50");
+    expect(snap.at(-1)!.text).toBe("msg 249");
+  });
+});
