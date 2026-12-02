@@ -33,6 +33,13 @@ Open the URL, then point your agent at the MCP endpoint
 (`http://<lan-ip>:7422/mcp`, `Authorization: Bearer <token>` header) —
 per-harness config in [`AGENTS-USING.md`](AGENTS-USING.md).
 
+### Design at your real terminal size
+
+Run `make measure` in the terminal you'll actually use (e.g. Moshi on an iPad)
+to print its cols×rows and matching preset. `make measure ARGS="--watch --apply mydesign"`
+keeps reprinting on every resize and resizes that canvas design to match
+(a shrink that would cut elements is refused, with the element ids listed).
+
 ## The workflow
 
 1. The agent asks which runtime your real TUI will target (Textual, ratatui,

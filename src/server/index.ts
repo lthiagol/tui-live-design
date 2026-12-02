@@ -426,6 +426,19 @@ const httpServer = createServer(async (req, res) => {
       res.end(JSON.stringify({ ok: true, rev: reply.rev }));
       return;
     }
+    // `make measure --apply`: the real terminal size becomes the canvas size
+    if (url.pathname === "/api/design/resize" && req.method === "POST") {
+      const body = (await readJsonBody(req)) as { cols?: unknown; rows?: unknown } | null;
+      try {
+        const result = session.resizeTerm(body?.cols, body?.rows);
+        res.writeHead(200, withSecurityHeaders({ "content-type": "application/json" }));
+        res.end(JSON.stringify({ ok: true, rev: result.rev, cols: body?.cols, rows: body?.rows }));
+      } catch (err) {
+        res.writeHead(400, withSecurityHeaders({ "content-type": "application/json" }));
+        res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
     if (url.pathname === "/api/revisions") {
       res.writeHead(200, withSecurityHeaders({ "content-type": "application/json" }));
       res.end(JSON.stringify(session.listRevisions()));

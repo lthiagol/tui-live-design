@@ -59,3 +59,21 @@ export function guideBoxes(cols: number, rows: number): GuideBox[] {
   }
   return [...boxes.values()].sort((a, b) => b.cols * b.rows - a.cols * a.rows);
 }
+
+/** One-line description of a measured terminal: its size and the matching
+ *  preset, or the nearest one (smallest |dcols| + |drows|, first on ties). */
+export function describeSize(cols: number, rows: number): string {
+  const size = `${cols}×${rows}`;
+  const exact = presetFor(cols, rows);
+  if (exact) return `${size}  (= ${exact.label})`;
+  let nearest = TERMINAL_PRESETS[0]!;
+  let best = Infinity;
+  for (const t of TERMINAL_PRESETS) {
+    const d = Math.abs(t.cols - cols) + Math.abs(t.rows - rows);
+    if (d < best) {
+      best = d;
+      nearest = t;
+    }
+  }
+  return `${size}  (no preset; nearest: ${nearest.label} ${nearest.cols}×${nearest.rows})`;
+}
