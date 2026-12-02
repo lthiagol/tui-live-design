@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { validateSpec } from "../src/server/validate.js";
+import { validateSpec, stripLegacyFields } from "../src/server/validate.js";
 import { applyPatchOps } from "../src/shared/patch.js";
 import { renderSpecToText } from "../src/shared/text.js";
 import { renderSpecToSvg } from "../src/shared/svg.js";
 import { exportRatatui } from "../src/server/export/ratatui.js";
-import { isAuthorized } from "../src/server/auth.js";
+import { isAuthorized, CSP } from "../src/server/auth.js";
 import { saveDesign, loadDesign, listDesigns } from "../src/server/storage.js";
-import { mkdtemp, readdir, rename } from "node:fs/promises";
+import { mkdtemp, readdir, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { IncomingMessage } from "node:http";
@@ -90,6 +90,77 @@ describe("validateSpec", () => {
     const s = makeSpec();
     (s.root.children![0] as unknown as Record<string, unknown>).title = 42;
     expect(validateSpec(s).errors.some((e) => e.includes("title must be a string"))).toBe(true);
+  });
+});
+
+describe("customHtml removal and nerdFont flag", () => {
+  it("rejects customHtml on any node with an actionable error", () => {
+    const s = makeSpec();
+    (s.root.children![0] as unknown as Record<string, unknown>).customHtml = "<b>x</b>";
+    const v = validateSpec(s);
+    expect(v.errors).toContain(
+      `node "box": customHtml is no longer supported — terminals can't render HTML; use text/panel nodes`,
+    );
+  });
+
+  it("stripLegacyFields removes customHtml from nested nodes in place and counts them", () => {
+    const s = makeSpec();
+    (s.root as unknown as Record<string, unknown>).customHtml = "<i>root</i>";
+    (s.root.children![0] as unknown as Record<string, unknown>).customHtml = "<b>x</b>";
+    s.root.children![0]!.children = [
+      { id: "inner", kind: "text", rect: { x: 1, y: 1, w: 4, h: 1 }, content: "hi" },
+    ];
+    (s.root.children![0]!.children![0] as unknown as Record<string, unknown>).customHtml = "<u>y</u>";
+    expect(stripLegacyFields(s)).toBe(3);
+    expect(JSON.stringify(s)).not.toContain("customHtml");
+    expect(validateSpec(s).errors).toHaveLength(0);
+  });
+
+  it("stripLegacyFields is a no-op on a clean or non-object spec", () => {
+    expect(stripLegacyFields(makeSpec())).toBe(0);
+    expect(stripLegacyFields(null)).toBe(0);
+    expect(stripLegacyFields("nope")).toBe(0);
+  });
+
+  it("rejects a non-boolean nerdFont", () => {
+    const s = makeSpec();
+    (s as unknown as Record<string, unknown>).nerdFont = "yes";
+    expect(validateSpec(s).errors.some((e) => e.includes("spec.nerdFont must be a boolean"))).toBe(true);
+  });
+
+  it("warns once per node when Nerd Font glyphs appear and nerdFont is unset", () => {
+    const s = makeSpec();
+    s.root.children![0]!.title = " \uF07C src \uE0A0 ";
+    s.root.children![0]!.content = "\uF121";
+    const v = validateSpec(s);
+    expect(v.errors).toHaveLength(0);
+    const warns = v.warnings.filter((w) => w.includes("Nerd Font"));
+    expect(warns).toEqual([
+      `node "box": uses Nerd Font icon(s) but spec.nerdFont is not set — users without a Nerd Font will see boxes`,
+    ]);
+  });
+
+  it("warns on Nerd Font glyphs in grid cells and in supplementary private-use planes", () => {
+    const s = makeSpec();
+    s.root.children!.push({
+      id: "tbl", kind: "grid", rect: { x: 0, y: 4, w: 20, h: 3 },
+      data: { columns: ["name"], rows: [["\u{F0001}"]] },
+    });
+    expect(validateSpec(s).warnings.some((w) => w.startsWith('node "tbl": uses Nerd Font'))).toBe(true);
+  });
+
+  it("does not warn when nerdFont is true", () => {
+    const s = makeSpec();
+    s.nerdFont = true;
+    s.root.children![0]!.title = "\uF07C src";
+    expect(validateSpec(s).warnings.some((w) => w.includes("Nerd Font"))).toBe(false);
+  });
+
+  it("does not warn on plain BMP box-drawing characters", () => {
+    const s = makeSpec();
+    s.root.children![0]!.title = "┌─ box │ ┘";
+    s.root.children![0]!.content = "─│┌┐└┘";
+    expect(validateSpec(s).warnings.some((w) => w.includes("Nerd Font"))).toBe(false);
   });
 });
 
@@ -180,6 +251,11 @@ describe("renderers", () => {
 
 describe("auth (C1)", () => {
   const token = "secret-token-123";
+  it("CSP allows no frames: the canvas never embeds HTML", () => {
+    expect(CSP).toContain("frame-src 'none'");
+    expect(CSP).not.toContain("about:");
+  });
+
   it("accepts bearer, header and query; rejects the rest", () => {
     expect(isAuthorized(reqWith({ authorization: `Bearer ${token}` }, "/api/spec"), new URL("http://x/api/spec"), token)).toBe(true);
     expect(isAuthorized(reqWith({ "x-tui-token": token }, "/api/spec"), new URL("http://x/api/spec"), token)).toBe(true);
@@ -221,6 +297,17 @@ describe("storage (L4)", () => {
       { name: "Foo", savedAt: expect.stringContaining("rename file to lowercase"), rev: -1 },
     ]);
     await expect(loadDesign("Foo", dir)).rejects.toThrow(/invalid design name/);
+  });
+
+  it("loadDesign strips legacy customHtml so old saved designs still load", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "tui-test-"));
+    const spec = makeSpec();
+    (spec.root.children![0] as unknown as Record<string, unknown>).customHtml = "<b>old</b>";
+    await writeFile(path.join(dir, "old.json"), JSON.stringify({ savedAt: "x", rev: 4, spec }));
+    const loaded = await loadDesign("old", dir);
+    expect(loaded.rev).toBe(4);
+    expect("customHtml" in loaded.spec.root.children![0]!).toBe(false);
+    expect(validateSpec(loaded.spec).errors).toHaveLength(0);
   });
 
   it("saveDesign creates a fresh nested target directory", async () => {

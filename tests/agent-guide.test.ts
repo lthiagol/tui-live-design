@@ -21,6 +21,12 @@ describe("agent guide terminal size", () => {
     }
   });
 
+  it("documents the nerdFont flag and no longer mentions customHtml", () => {
+    expect(AGENT_GUIDE).toContain("## Icons");
+    expect(AGENT_GUIDE).toContain("`nerdFont: true`");
+    expect(AGENT_GUIDE).not.toContain("customHtml");
+  });
+
   it("calls only the iPad portrait size an estimate, not the measured landscape sizes", () => {
     expect(AGENT_GUIDE).toContain("The iPad portrait size is an estimate");
     expect(AGENT_GUIDE).not.toContain("iPad sizes are approximate");

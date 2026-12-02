@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Session } from "./session.js";
-import { validateSpec, } from "./validate.js";
+import { stripLegacyFields, validateSpec, } from "./validate.js";
 import { isValidDesignName } from "../shared/names.js";
 import type { ServerMessage } from "../shared/spec.js";
 
@@ -72,6 +72,8 @@ export class SessionRegistry {
       try {
         const raw = await readFile(path.join(this.dir, `${name}.json`), "utf8");
         const state = JSON.parse(raw);
+        const stripped = stripLegacyFields(state?.spec);
+        if (stripped > 0) console.log(`[migrate] stripped customHtml from ${stripped} node(s) in "${name}"`);
         // R3-M1: restored specs go through the same validator as live edits
         const validation = validateSpec(state?.spec);
         if (validation.errors.length === 0) {
@@ -193,5 +195,41 @@ export class SessionRegistry {
       await fh.close();
     }
     await rename(tmp, file);
+  }
+}
+
+/**
+ * R3-C1: one-time legacy migration of `designs/autosave.json` into the
+ * `default` session. Guarded so it can NEVER clobber a design that has
+ * already been migrated; the legacy file is renamed away on success. Like
+ * every restore path: strip legacy fields, then validateSpec — an invalid
+ * legacy file is left in place, not migrated.
+ */
+export async function migrateLegacyAutosave(registry: SessionRegistry, legacyPath: string): Promise<void> {
+  try {
+    const legacy = JSON.parse(await readFile(legacyPath, "utf8"));
+    if (await registry.hasPersisted("default")) {
+      console.log("[boot] legacy autosave present but sessions/default.json exists — migration already done, skipping");
+      return;
+    }
+    const stripped = stripLegacyFields(legacy?.spec);
+    if (stripped > 0) console.log(`[migrate] stripped customHtml from ${stripped} node(s) in "default"`);
+    const validation = validateSpec(legacy?.spec);
+    if (validation.errors.length > 0) {
+      console.error(
+        `[boot] legacy autosave failed validation (${validation.errors[0]}) — leaving it in place, not migrated`,
+      );
+      return;
+    }
+    const session = await registry.getOrCreate("default");
+    session.restore(legacy);
+    await registry.save(session);
+    await rename(legacyPath, `${legacyPath}.migrated`).catch(() => {});
+    console.log(`[boot] migrated legacy autosave → sessions/default.json (rev ${session.rev})`);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      console.error("[boot] legacy migration failed:", err instanceof Error ? err.message : err);
+    }
+    // ENOENT = nothing to migrate
   }
 }

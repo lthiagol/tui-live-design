@@ -518,12 +518,6 @@ body {
   color: var(--green);
 }
 
-/* R2-L4: iframes swallow mouse events — the sandboxed content isn't
-   interactive anyway, so let clicks/drag reach the parent node */
-.custom-frame {
-  pointer-events: none;
-}
-
 .node-panel {
   border: 1px solid var(--border);
   border-radius: 2px;

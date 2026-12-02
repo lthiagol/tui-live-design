@@ -89,6 +89,14 @@ re-read the design before your next edit.
   for, why it looks like that. Notes show as pins on the user's canvas and
   ride along whenever they select the element. Annotate what you explain.
 
+## Icons
+
+- Nerd Font glyphs (e.g. a folder or git icon) render only when the spec sets
+  \`nerdFont: true\`. Without it the validator warns and users see boxes.
+- Ask the user whether their terminal uses a Nerd Font before using icons;
+  otherwise use plain text and box-drawing characters.
+- \`nerdFont\` is top-level: set it through a full \`spec\` update, not a patch op.
+
 ## Verify and hand off
 
 - \`get_screenshot\` after edits: a PNG of exactly what the user sees — check

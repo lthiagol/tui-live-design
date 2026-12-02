@@ -1,13 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { networkInterfaces } from "node:os";
 import { randomUUID } from "node:crypto";
-import { readFile, rename } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { SessionRegistry } from "./registry.js";
+import { SessionRegistry, migrateLegacyAutosave } from "./registry.js";
 import { createMcpServer } from "./mcp.js";
 import { loadDesign, saveDesign, listDesigns } from "./storage.js";
 import { isAuthorized, loadOrCreateToken, unauthorized, withSecurityHeaders } from "./auth.js";
@@ -30,28 +30,8 @@ const socketsByDesign = new Map<string, Set<WebSocket>>();
 
 const registry = new SessionRegistry(path.join(__dirname, "../../sessions"));
 
-// R3-C1: one-time legacy migration — guarded so it can NEVER clobber a
-// design that has already been migrated; the legacy file is renamed away.
-(async () => {
-  try {
-    const legacyPath = path.join(__dirname, "../../designs/autosave.json");
-    const legacy = JSON.parse(await readFile(legacyPath, "utf8"));
-    if (await registry.hasPersisted("default")) {
-      console.log("[boot] legacy autosave present but sessions/default.json exists — migration already done, skipping");
-      return;
-    }
-    const session = await registry.getOrCreate("default");
-    session.restore(legacy);
-    await registry.save(session);
-    await rename(legacyPath, `${legacyPath}.migrated`).catch(() => {});
-    console.log(`[boot] migrated legacy autosave → sessions/default.json (rev ${session.rev})`);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
-      console.error("[boot] legacy migration failed:", err instanceof Error ? err.message : err);
-    }
-    // ENOENT = nothing to migrate
-  }
-})();
+// R3-C1: one-time legacy migration (strip + validate, guarded; see registry.ts)
+void migrateLegacyAutosave(registry, path.join(__dirname, "../../designs/autosave.json"));
 
 /** R3-H2: per-request context — a blocking tool call pins ITS OWN request's
  * socket even when other MCP requests interleave on the same connection. */

@@ -58,11 +58,6 @@ export interface TuiNode {
   children?: TuiNode[];
   /** persistent note attached to this element (shows as a pin on the canvas) */
   annotation?: string;
-  /**
-   * Escape hatch: raw HTML/CSS rendered inside this node's rect.
-   * Schema-first with a free-form door for one-off custom bits.
-   */
-  customHtml?: string;
 }
 
 export interface TuiSpec {
@@ -80,6 +75,11 @@ export interface TuiSpec {
    * Known: ratatui | textual | bubbletea | blessed | ink | custom
    */
   target?: string;
+  /**
+   * true = the user's terminal font has Nerd Font glyphs (private-use code
+   * points). Unset = false: the validator warns on icon glyphs.
+   */
+  nerdFont?: boolean;
 }
 
 /** One revision of the design, kept for the timeline/undo. */

@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TuiSpec } from "../shared/spec.js";
 import { isValidDesignName } from "../shared/names.js";
+import { stripLegacyFields } from "./validate.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESIGNS_DIR = path.join(__dirname, "../../designs");
@@ -55,6 +56,8 @@ export async function loadDesign(name: string, dir: string = DESIGNS_DIR): Promi
   if (raw.spec?.version !== 1 || !raw.spec.root) {
     throw new Error(`${file} is not a valid saved design`);
   }
+  const stripped = stripLegacyFields(raw.spec);
+  if (stripped > 0) console.log(`[migrate] stripped customHtml from ${stripped} node(s) in "${name}"`);
   return raw;
 }
 

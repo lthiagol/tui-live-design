@@ -321,17 +321,6 @@ function renderNode(node: TuiNode): HTMLElement {
       if (node.content) el.textContent = node.content;
   }
 
-  if (node.customHtml) {
-    // C2: arbitrary HTML must never run in this page's origin — sandboxed
-    // iframe (no scripts, no same-origin), so hostile specs are inert images.
-    const frame = document.createElement("iframe");
-    frame.setAttribute("sandbox", "");
-    frame.srcdoc = node.customHtml;
-    frame.className = "custom-frame";
-    frame.style.cssText = "width:100%;height:100%;border:none;background:transparent";
-    el.appendChild(frame);
-  }
-
   for (const child of node.children ?? []) {
     el.appendChild(renderNode(child));
   }

@@ -26,6 +26,8 @@ const MAX_TITLE = 200;
 const MAX_GRID_ROWS = 200;
 const MAX_GRID_COLS = 20;
 const MAX_GRID_CELL = 100;
+// Nerd Font icons live in the Private Use Area (BMP + supplementary planes)
+const NERD_GLYPH = /[\uE000-\uF8FF\u{F0000}-\u{10FFFF}]/u;
 
 // H2: colors must be safe to interpolate into SVG attributes
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -54,6 +56,40 @@ function checkColor(
       `node "${node}": style.${field} "${value}" is not a valid color (use #rgb/#rrggbb hex or a basic color name)`,
     );
   }
+}
+
+/** Nerd Font glyph anywhere a node shows text: title, content, grid cells. */
+function hasNerdGlyph(n: TuiNode): boolean {
+  if (typeof n.title === "string" && NERD_GLYPH.test(n.title)) return true;
+  if (typeof n.content === "string" && NERD_GLYPH.test(n.content)) return true;
+  const d = n.data as { columns?: unknown; rows?: unknown } | undefined;
+  if (Array.isArray(d?.columns) && d.columns.some((c) => typeof c === "string" && NERD_GLYPH.test(c))) return true;
+  if (Array.isArray(d?.rows)) {
+    for (const row of d.rows) {
+      if (Array.isArray(row) && row.some((c) => typeof c === "string" && NERD_GLYPH.test(c))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Legacy migration (restore paths only): delete fields the current spec no
+ * longer has, from every node, in place. Returns how many nodes changed.
+ * Live agent updates are NOT stripped — validateSpec rejects them instead.
+ */
+export function stripLegacyFields(spec: unknown): number {
+  let removed = 0;
+  const walk = (node: unknown): void => {
+    if (typeof node !== "object" || node === null) return;
+    const n = node as Record<string, unknown>;
+    if ("customHtml" in n) {
+      delete n.customHtml;
+      removed++;
+    }
+    if (Array.isArray(n.children)) for (const child of n.children) walk(child);
+  };
+  if (typeof spec === "object" && spec !== null) walk((spec as TuiSpec).root);
+  return removed;
 }
 
 /**
@@ -85,8 +121,12 @@ export function validateSpec(spec: unknown): ValidationResult {
   } else if (typeof s.target === "string" && s.target.length > 40) {
     errors.push("spec.target too long (max 40 chars)");
   }
+  if (s.nerdFont !== undefined && typeof s.nerdFont !== "boolean") {
+    errors.push("spec.nerdFont must be a boolean (true if the user's terminal font has Nerd Font glyphs)");
+  }
   if (errors.length > 0) return { errors, warnings };
 
+  const nerdFont = s.nerdFont === true;
   const ids = new Set<string>();
   let nodeCount = 0;
   const root = s.root;
@@ -163,11 +203,10 @@ export function validateSpec(spec: unknown): ValidationResult {
     if (n.kind === "grid" && !n.data) {
       warnings.push(`node "${n.id}": grid without data renders empty`);
     }
-    if (n.customHtml !== undefined && typeof n.customHtml !== "string") {
-      errors.push(`node "${n.id}": customHtml must be a string`);
-    }
-    if (n.customHtml !== undefined && n.customHtml.length > 10_000) {
-      errors.push(`node "${n.id}": customHtml too long (max 10000 chars)`);
+    if ("customHtml" in n) {
+      errors.push(
+        `node "${n.id}": customHtml is no longer supported — terminals can't render HTML; use text/panel nodes`,
+      );
     }
     if (n.children !== undefined && !Array.isArray(n.children)) {
       errors.push(`node "${n.id}": children must be an array`);
@@ -224,6 +263,12 @@ export function validateSpec(spec: unknown): ValidationResult {
           }
         }
       }
+    }
+
+    if (!nerdFont && hasNerdGlyph(n)) {
+      warnings.push(
+        `node "${n.id}": uses Nerd Font icon(s) but spec.nerdFont is not set — users without a Nerd Font will see boxes`,
+      );
     }
 
     // sibling overlap — legal for overlays, so warn (M5: capped by MAX_CHILDREN)

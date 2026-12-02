@@ -54,14 +54,12 @@ export function unauthorized(res: import("node:http").ServerResponse): void {
 
 /**
  * Security headers applied to EVERY response (R2-L2), not just static files.
- * frame-src includes `about:` — srcdoc iframes have that URL, and a strict
- * frame-src without it can render them blank outside Chromium (R2-M3).
- * `unsafe-inline` in style-src is deliberate: sandboxed srcdoc custom HTML
- * styles itself via <style> tags; style injection cannot execute script.
+ * No frames at all: the canvas renders terminal cells, never embedded HTML.
+ * `unsafe-inline` in style-src is deliberate: style injection cannot execute script.
  */
 export const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-  "img-src 'self' data:; font-src 'self'; frame-src 'self' about:; connect-src 'self'";
+  "img-src 'self' data:; font-src 'self'; frame-src 'none'; connect-src 'self'";
 
 export function withSecurityHeaders(
   extra: Record<string, string> = {},

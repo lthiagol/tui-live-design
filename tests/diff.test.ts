@@ -87,7 +87,6 @@ describe("changedNodeIds", () => {
     ["style", (n) => (n.style = { fg: "red" })],
     ["focused", (n) => (n.focused = true)],
     ["annotation", (n) => (n.annotation = "check spacing")],
-    ["customHtml", (n) => (n.customHtml = "<b>x</b>")],
   ])("reports a change to %s on the node itself", (_field, mutate) => {
     const next = clone(makeSpec());
     mutate(find(next, "inner"));
@@ -95,6 +94,12 @@ describe("changedNodeIds", () => {
     expect(d.changed).toEqual(["inner"]);
     expect(d.added).toEqual([]);
     expect(d.removed).toEqual([]);
+  });
+
+  it("ignores customHtml now that the field is gone from the spec", () => {
+    const next = clone(makeSpec());
+    (find(next, "inner") as unknown as Record<string, unknown>).customHtml = "<b>x</b>";
+    expect(changedNodeIds(makeSpec(), next).changed).toEqual([]);
   });
 
   it("reports a move (rect change) as changed", () => {

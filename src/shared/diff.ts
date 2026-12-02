@@ -55,7 +55,6 @@ function nodeChanged(a: TuiNode, b: TuiNode): boolean {
     a.content !== b.content ||
     !!a.focused !== !!b.focused ||
     a.annotation !== b.annotation ||
-    a.customHtml !== b.customHtml ||
     !sameValue(a.rect, b.rect) ||
     !sameValue(a.data, b.data) ||
     !sameValue(a.style ?? {}, b.style ?? {})
