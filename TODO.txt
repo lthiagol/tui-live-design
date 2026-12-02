@@ -18,19 +18,6 @@ How this file works
 Canvas
 ------
 
-[next] Measure tool: real terminal size -> canvas
-  Why: preset sizes are guesses (font dependent, e.g. Moshi on iPad);
-  measure the terminal you actually use and design at exactly that size.
-  Decided:
-  - `make measure` (scripts/measure.ts): prints cols x rows of the
-    terminal it runs in and the matching preset, if any.
-  - --watch: reprint on every resize (SIGWINCH) — rotate the iPad to get
-    both orientations.
-  - --apply [design]: send the size to the canvas (new token-gated
-    endpoint -> Session.resizeTerm, same refuse-on-shrink rule, agent
-    notified). With --watch, each resize re-applies (debounced).
-  Done when: works over SSH/Moshi against the live canvas; gate passes.
-
 [idea] Direct manipulation
   Why: move/resize an element by dragging its edges instead of asking.
   Note: user edits must go through applyAgentUpdate and notify the agent.
@@ -57,10 +44,27 @@ Rendering
   - Exporters per target (ratatui exists; Charm next).
   Plan together with the shared renderer and bigger widget set.
 
-[idea] One shared cell-buffer renderer
-  Why: the canvas (HTML divs), PNG screenshot (SVG) and preview.txt are
-  three renderers that drift; none is cell-exact. Render spec -> grid of
-  {char, fg, bg, attrs} once and draw that everywhere.
+[next] Real terminal emulation (cell buffer + xterm.js)  (groomed 2026-12-02)
+  Why: the canvas is HTML boxes imitating a terminal; box-drawing joins,
+  clipping, wrapping and colour limits are approximate, and canvas / PNG /
+  preview.txt are three renderers that drift.
+  Decided:
+  - Cell buffer: spec -> grid of {char, fg, bg, attrs} + hit map
+    (cell -> element id). Real box-drawing, clipping, one renderer for
+    canvas, screenshot (get_screenshot / preview.png) and preview.txt.
+  - Cell buffer -> ANSI stream -> xterm.js canvas. REPLACES the HTML
+    canvas outright (no classic toggle). Clicks, region drag, selection,
+    change highlight, size guides, preview mode keep working via the hit
+    map and an overlay layer.
+  - customHtml is REMOVED from the spec (validator rejects it).
+  - Font: bundled JetBrainsMono Nerd Font Mono (regular + bold), served
+    by the canvas (CSP-safe). Nerd Font icons render single-width.
+    New spec flag `nerdFont` (default false): when false, the validator
+    warns on Nerd Font / private-use glyphs.
+  - `make preview [design]`: streams the same ANSI live into the
+    terminal you run it in (e.g. Moshi on iPad), redrawing on each rev.
+  Done when: all of the above works on the live canvas and in a real
+  terminal via make preview; gate passes.
 
 [idea] Bigger widget set
   Why: real TUIs need list, tabs, progress/gauge, tree, checkbox,

@@ -5,6 +5,7 @@ Shipped work only. Planned work lives in `TODO.txt` until it ships.
 ## 2026-12-02
 
 ### Added
+- `make measure`: prints the real size of the terminal you run it in (e.g. Moshi on iPad); `--watch` follows rotations/resizes; `--apply [design]` resizes the canvas to match (`f7c4390`).
 - Terminal size presets (16: classic, splits, laptops, VT132, monitors up to 4K, phone, iPad/Moshi) with a toolbar size dropdown + custom size; shrinking that would cut elements is refused and names them; the agent is notified; the agent guide asks for the target size at project start (`758c8ac`).
 - Size guides overlay: dashed outlines of smaller presets over the canvas (`5ee5f80`).
 - Thread history replays on page load, reload and reconnect (`1c9705d`).
