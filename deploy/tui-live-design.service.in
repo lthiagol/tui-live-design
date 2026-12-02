@@ -1,0 +1,17 @@
+# systemd --user unit template. `make install-service` fills the @...@ placeholders
+# and writes the result to ~/.config/systemd/user/tui-live-design.service.
+[Unit]
+Description=tui-live-design canvas (live TUI design server)
+After=network-online.target
+
+[Service]
+WorkingDirectory=@REPO@
+# systemd --user does not inherit the login PATH, so node/npm are pinned here.
+Environment=PATH=@NODE_BIN@:/usr/local/bin:/usr/bin:/bin
+Environment=HOST=0.0.0.0
+ExecStart=@NPM@ start
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

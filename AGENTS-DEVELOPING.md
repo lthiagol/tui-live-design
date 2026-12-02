@@ -53,8 +53,10 @@ tests/        vitest invariant suite
 
 - `make check` before committing (typecheck incl. `tests/` + 39 tests).
   `make help` lists everything (dev/restart/logs/url/bundle/mcp-save…).
-- The server runs as launchd service `com.tui-live-design.canvas` — restart
-  with `make restart` after server changes; logs at `/tmp/tui-live-design.*`.
+- The server runs as launchd service `com.tui-live-design.canvas` (macOS;
+  logs at `/tmp/tui-live-design.*`) or systemd user unit
+  `tui-live-design.service` (Linux; `make install-service` once, logs via
+  `make logs`). Restart with `make restart` after server changes.
 - Client changes need `npm run build` (or `make dev` for watchers).
 - Verification beyond unit tests is done with curl/node one-liners against
   the live server (token via `.design-token`) — see examples in this

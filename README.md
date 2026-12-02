@@ -19,10 +19,15 @@ browser canvas ◀── WebSocket ──▶ design server ◀── MCP ──�
 
 ```bash
 npm install --legacy-peer-deps
-make restart          # start the canvas service
+make install-service  # Linux only, once: write the systemd --user unit
+make restart          # build + (re)start the canvas service
 make url              # print browser URLs (tokened)
 make check            # typecheck + tests
 ```
+
+macOS runs the launchd agent `com.tui-live-design.canvas`; Linux runs the
+systemd user unit `tui-live-design.service` (logs via `make logs`, journald).
+Without systemd `--user`, `make serve` runs the server in the foreground.
 
 Open the URL, then point your agent at the MCP endpoint
 (`http://<lan-ip>:7422/mcp`, `Authorization: Bearer <token>` header) —
