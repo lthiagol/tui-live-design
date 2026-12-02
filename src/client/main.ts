@@ -474,7 +474,9 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") clearSelection();
 });
 
-// region drag: mousedown on empty canvas space starts a cell-rect selection
+// region drag: a press anywhere on the canvas records its start cell; once the
+// pointer reaches a different cell it is a cell-rect drag (elements are not hit-tested
+// here, so panels that tile the whole canvas can still be dragged across)
 let dragStart: { cx: number; cy: number } | null = null;
 let lastDragRect: CellRect | null = null;
 /** set by mouseup when it commits a region; consumed by the click that follows */
@@ -490,18 +492,42 @@ function cellFromEvent(ev: MouseEvent): { cx: number; cy: number } {
   };
 }
 
+/** drops the gesture without committing: used when no mouseup will arrive
+ * (window lost focus, button released outside the window) */
+function cancelDrag() {
+  dragEl.style.display = "none";
+  termEl.classList.remove("region-dragging");
+  dragStart = null;
+  lastDragRect = null;
+}
+
 termEl.addEventListener("mousedown", (ev) => {
   // every press starts a fresh gesture: a stale flag from an earlier drag
   // whose click never fired must not swallow this one's click
   suppressNextClick = false;
-  if (!currentSpec || previewRev !== null || hitNode(ev)) return;
+  if (ev.button !== 0 || !currentSpec || previewRev !== null) return;
+  // a stale rect from a gesture whose mouseup never arrived must not commit
+  cancelDrag();
+  // not prevented: a press that never leaves its cell stays a plain click
+  // (the click handler selects/deselects the element as before)
   dragStart = cellFromEvent(ev);
-  ev.preventDefault();
 });
 
 termEl.addEventListener("mousemove", (ev) => {
   if (!dragStart) return;
+  // the button is no longer held: its mouseup was missed, so end the gesture
+  if ((ev.buttons & 1) === 0) {
+    cancelDrag();
+    return;
+  }
   const { cx, cy } = cellFromEvent(ev);
+  if (!lastDragRect) {
+    // not a region drag until the pointer reaches a different cell
+    if (cx === dragStart.cx && cy === dragStart.cy) return;
+    // a real drag: keep native text selection off the canvas
+    window.getSelection()?.removeAllRanges();
+    termEl.classList.add("region-dragging");
+  }
   lastDragRect = {
     x: Math.min(dragStart.cx, cx),
     y: Math.min(dragStart.cy, cy),
@@ -515,16 +541,17 @@ termEl.addEventListener("mousemove", (ev) => {
 
 window.addEventListener("mouseup", () => {
   if (!dragStart) return;
-  dragEl.style.display = "none";
+  const rect = lastDragRect;
+  cancelDrag();
   // a press that never left its cell is a plain click (clears selection), not a region
-  if (lastDragRect && (lastDragRect.w > 1 || lastDragRect.h > 1)) {
-    regions.push({ ...lastDragRect });
+  if (rect && (rect.w > 1 || rect.h > 1)) {
+    regions.push({ ...rect });
     suppressNextClick = true;
     syncSelection();
   }
-  lastDragRect = null;
-  dragStart = null;
 });
+
+window.addEventListener("blur", cancelDrag);
 
 // ---------------------------------------------------------------- composer
 
