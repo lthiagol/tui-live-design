@@ -207,7 +207,7 @@ describe("renderers", () => {
     expect(lines.every((l) => l.length <= 80)).toBe(true);
   });
 
-  it("svg renderer emits escaped, clipped output", () => {
+  it("svg renderer emits escaped output", () => {
     const s = makeSpec();
     s.root.children![1]!.style = { fg: "#ff0000" };
     s.root.children!.push({
@@ -217,8 +217,7 @@ describe("renderers", () => {
     expect(svg).toContain("&lt;"); // < escaped
     expect(svg).toContain("&amp;"); // & escaped
     expect(svg).not.toContain("<b>"); // no raw injected tag
-    expect(svg).toContain("clip-path=");
-    expect(svg).toContain("<defs>");
+    // clipping now happens in the cell grid (shared/cells.ts), not via <clipPath>
   });
 
   it("ratatui export: unique, keyword-safe, prefixed identifiers (L1)", () => {
