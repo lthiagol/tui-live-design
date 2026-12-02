@@ -100,6 +100,7 @@ body {
 
 /* cell-grid + fit toggles (same unset-button pattern as #design-new) */
 #toggle-grid,
+#toggle-guides,
 #toggle-history,
 #toggle-fit {
   all: unset;
@@ -111,12 +112,14 @@ body {
 }
 
 #toggle-grid:hover,
+#toggle-guides:hover,
 #toggle-history:hover,
 #toggle-fit:hover {
   color: var(--fg);
 }
 
 #toggle-grid.active,
+#toggle-guides.active,
 #toggle-history.active,
 #toggle-fit.active {
   color: var(--accent);
@@ -355,6 +358,32 @@ body {
     linear-gradient(to left, var(--grid-line) 1px, transparent 1px),
     linear-gradient(to top, var(--grid-line) 1px, transparent 1px);
   background-repeat: repeat, repeat, no-repeat, no-repeat;
+}
+
+/* size guides: dashed outlines of the smaller presets, anchored top-left.
+   z-index 1 puts them above plain nodes, below selected nodes (2) and drags (4) */
+.size-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.size-guide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.size-guide-label {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  color: color-mix(in srgb, var(--accent) 70%, transparent);
+  font-size: 10px;
+  white-space: pre;
 }
 
 /* every spec node is an absolutely-positioned cell-aligned box */

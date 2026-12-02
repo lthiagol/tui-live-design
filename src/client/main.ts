@@ -13,7 +13,7 @@ import type {
 import { changedNodeIds, type SpecDiff } from "../shared/diff.js";
 import { themeByName } from "../shared/themes.js";
 import { isValidDesignName, DESIGN_PATH_RE } from "../shared/names.js";
-import { TERMINAL_PRESETS, presetFor } from "../shared/terminals.js";
+import { TERMINAL_PRESETS, guideBoxes, presetFor } from "../shared/terminals.js";
 
 // ---------------------------------------------------------------- cell grid
 
@@ -198,6 +198,57 @@ gridToggle.addEventListener("click", () => {
 });
 applyGrid();
 
+// ------------------------------------------------------- size-guides overlay
+
+/** dashed outlines of the presets a smaller terminal would cut (guideBoxes);
+ *  rebuilt on every render so spec size and CELL changes are picked up. */
+const guidesEl = document.createElement("div");
+guidesEl.className = "size-guides";
+
+const GUIDES_KEY = "tui-guides";
+let guidesOn = false;
+try {
+  guidesOn = localStorage.getItem(GUIDES_KEY) === "on";
+} catch {
+  // storage unavailable — default off, no persistence
+}
+
+const guidesToggle = document.getElementById("toggle-guides") as HTMLButtonElement;
+
+function applyGuidesUi() {
+  guidesToggle.setAttribute("aria-pressed", String(guidesOn));
+  guidesToggle.classList.toggle("active", guidesOn);
+}
+
+function renderGuides(spec: TuiSpec) {
+  guidesEl.replaceChildren();
+  if (!guidesOn) return;
+  for (const g of guideBoxes(spec.term.cols, spec.term.rows)) {
+    const box = document.createElement("div");
+    box.className = "size-guide";
+    box.style.width = `${px(g.cols * CELL.w)}px`;
+    box.style.height = `${px(g.rows * CELL.h)}px`;
+    const label = document.createElement("span");
+    label.className = "size-guide-label";
+    label.textContent = g.labels.join(" · ");
+    box.appendChild(label);
+    guidesEl.appendChild(box);
+  }
+}
+
+guidesToggle.addEventListener("click", () => {
+  guidesOn = !guidesOn;
+  try {
+    localStorage.setItem(GUIDES_KEY, guidesOn ? "on" : "off");
+  } catch {
+    // storage unavailable — toggle still works for this page load
+  }
+  applyGuidesUi();
+  const shown = shownSpec();
+  if (shown) renderGuides(shown);
+});
+applyGuidesUi();
+
 function styleOf(node: TuiNode): Partial<CSSStyleDeclaration> {
   const s = node.style ?? {};
   const out: Partial<CSSStyleDeclaration> = {};
@@ -297,7 +348,9 @@ function render(spec: TuiSpec) {
   termEl.prepend(gridEl);
   const tile = `${px(CELL.w)}px ${px(CELL.h)}px`;
   gridEl.style.backgroundSize = `${tile}, ${tile}, 100% 100%, 100% 100%`;
-  // replaceChildren orphans dragEl — re-attach so region drags still render
+  // replaceChildren orphans guidesEl and dragEl — re-attach both (guides under the drag)
+  renderGuides(spec);
+  termEl.append(guidesEl);
   termEl.append(dragEl);
   applyScale(); // spec dims or CELL size may have changed — recompute fit
   // spec may have changed under our selection — prune ids that no longer exist
