@@ -52,8 +52,9 @@ root rect covers it):
 
 ${PRESET_LIST}
 
-iPad sizes are approximate (they depend on font size). The user can also
-change the size from the canvas toolbar — you'll get a feedback message;
+The iPad portrait size is an estimate (landscape sizes were measured in
+Moshi; all depend on font size). The user can also change the size from
+the canvas toolbar — you'll get a feedback message;
 re-read the design before your next edit.
 
 ## Kinds

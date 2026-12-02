@@ -22,10 +22,10 @@ describe("guideBoxes (size guides)", () => {
   });
 
   it("merges presets that clip to the same box into one entry", () => {
-    // 200x60 and 100x60 both clip to 100x60 in a 100x70 terminal
+    // 195x67 and 159x67 both clip to 100x67 in a 100x70 terminal
     const boxes = guideBoxes(100, 70);
-    const merged = boxes.filter((b) => b.cols === 100 && b.rows === 60);
-    expect(merged).toEqual([{ cols: 100, rows: 60, labels: ["200×60", "100×60"] }]);
+    const merged = boxes.filter((b) => b.cols === 100 && b.rows === 67);
+    expect(merged).toEqual([{ cols: 100, rows: 67, labels: ["195×67", "159×67"] }]);
     const keys = boxes.map((b) => `${b.cols}x${b.rows}`);
     expect(new Set(keys).size).toBe(keys.length);
   });
@@ -49,12 +49,12 @@ describe("guideBoxes (size guides)", () => {
 describe("describeSize (make measure)", () => {
   it("names the matching preset for an exact size", () => {
     expect(describeSize(80, 24)).toBe("80×24  (= VT100 (default))");
-    expect(describeSize(180, 55)).toBe('180×55  (= iPad Pro 13" landscape (Moshi))');
+    expect(describeSize(195, 67)).toBe("195×67  (= iPad landscape (Moshi))");
   });
 
   it("falls back to the nearest preset by |dcols| + |drows|", () => {
-    // 142x47 is 2 cols + 2 rows from the 140x45 iPad landscape preset
-    expect(describeSize(142, 47)).toBe("142×47  (no preset; nearest: iPad landscape (Moshi) 140×45)");
+    // 142x47 is 10 cols + 4 rows (14) from the 132x43 VT preset, nearer than any other
+    expect(describeSize(142, 47)).toBe("142×47  (no preset; nearest: VT 132-col 132×43)");
   });
 
   it("breaks nearest-preset ties by preset order", () => {

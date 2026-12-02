@@ -153,7 +153,7 @@ token: ## print the auth token
 	@cat .design-token
 
 measure: ## measure this terminal's size: make measure ARGS="--watch --apply [design]"
-	TUI_URL=$(URL) node_modules/.bin/tsx scripts/measure.ts $(ARGS)
+	@TUI_URL=$(URL) node_modules/.bin/tsx scripts/measure.ts $(ARGS)
 
 bundle: ## export the deliverable bundle: make bundle NAME=my-design
 	@if [ -z "$(NAME)" ]; then echo "usage: make bundle NAME=my-design"; exit 1; fi

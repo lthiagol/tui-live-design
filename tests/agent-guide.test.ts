@@ -20,4 +20,9 @@ describe("agent guide terminal size", () => {
       expect(AGENT_GUIDE).toContain(`- ${t.cols}x${t.rows} — ${t.label}`);
     }
   });
+
+  it("calls only the iPad portrait size an estimate, not the measured landscape sizes", () => {
+    expect(AGENT_GUIDE).toContain("The iPad portrait size is an estimate");
+    expect(AGENT_GUIDE).not.toContain("iPad sizes are approximate");
+  });
 });

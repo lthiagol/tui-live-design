@@ -20,10 +20,10 @@ export const TERMINAL_PRESETS: ReadonlyArray<TerminalPreset> = [
   p(200, 60, "full screen"),
   p(45, 30, "phone portrait"),
   p(90, 24, "phone landscape"),
-  // iPad sizes are approximate: they depend on the terminal app's font size
-  p(100, 60, "iPad portrait (Moshi)"),
-  p(140, 45, "iPad landscape (Moshi)"),
-  p(180, 55, 'iPad Pro 13" landscape (Moshi)'),
+  // iPad landscape sizes are measured in Moshi (font size as the user has it); portrait is an estimate
+  p(195, 67, "iPad landscape (Moshi)"),
+  p(159, 67, "iPad landscape + side panel (Moshi)"),
+  p(146, 89, "iPad portrait (Moshi, estimate)"),
   p(240, 70, "1440p full screen"),
   p(320, 90, "4K full screen"),
 ];
