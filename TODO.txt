@@ -1,0 +1,90 @@
+TODO — backlog for tui-live-design
+=================================
+
+How this file works
+- Only work that is NOT done lives here. When an item ships, delete it
+  from this file and add a line to CHANGELOG.md. This file never keeps
+  history, so it stays short.
+- Each item: a title, a status, why we want it, and (once groomed) what
+  "done" means. Status is one of:
+    idea     — worth doing, not thought through yet
+    groomed  — scope and done-when agreed; ready to build
+    next     — groomed and picked as the next thing to build
+- Order within a section = priority.
+- Items the project deliberately defers (AGENTS-DEVELOPING.md,
+  "Deliberately deferred") stay there, not here.
+
+
+Canvas
+------
+
+[next] Terminal size presets
+  Why: pick a realistic terminal size instead of typing cols/rows, and
+  see how a design fares at the sizes real users run.
+  Proposal (to agree before building):
+  - Preset list, shared by client, server and the agent guide:
+      40x15   tiny (tmux pane / narrow split)
+      60x20   small split
+      80x24   classic VT100 default (current default)
+      80x25   Linux/DOS console
+      100x30  comfortable laptop
+      120x40  wide laptop / half 1440p screen
+      132x43  VT 132-column mode
+      160x50  large monitor
+      200x60  full-screen 1080p+
+      (phone SSH) 45x30 portrait, 90x24 landscape
+  - Canvas toolbar "size" dropdown with the presets + custom. Picking one
+    asks the server to resize the design; it goes through
+    Session.applyAgentUpdate like every other change. Growing always
+    works; shrinking is refused with the list of elements that would fall
+    outside. A resize also queues a feedback message so the agent knows.
+  - Optional "size guides" toggle: dashed outlines of the smaller presets
+    drawn over the canvas, so you see what gets cut on an 80x24 terminal
+    while designing at 120x40.
+  - Agent side: the design guide lists the presets; at project start the
+    agent asks for the target size together with the target runtime.
+  Open: shrink behaviour (refuse vs. offer to clip/scale), whether the
+  root rect auto-follows term size (it must, validation requires it).
+
+[idea] Direct manipulation
+  Why: move/resize an element by dragging its edges instead of asking.
+  Note: user edits must go through applyAgentUpdate and notify the agent.
+
+[idea] Replay selection details in the thread
+  Why: after a reload, replayed user messages show text only; the
+  selected elements/regions were never persisted.
+
+
+Rendering
+---------
+
+[idea] One shared cell-buffer renderer
+  Why: the canvas (HTML divs), PNG screenshot (SVG) and preview.txt are
+  three renderers that drift; none is cell-exact. Render spec -> grid of
+  {char, fg, bg, attrs} once and draw that everywhere.
+
+[idea] Bigger widget set
+  Why: real TUIs need list, tabs, progress/gauge, tree, checkbox,
+  spinner, modal/dialog, separator, scrollbar; styles need italic,
+  underline, reverse and border styles (single/double/rounded/thick).
+  Best done after the shared renderer.
+
+
+Server / tooling
+----------------
+
+[idea] Server log lists only addresses it actually listens on
+  Why: when bound to one IP (e.g. Tailscale) the startup log still
+  prints LAN/docker URLs that don't work.
+
+[idea] Persistent service bound to a chosen address
+  Why: `make install-service` hardcodes HOST=0.0.0.0; allow HOST=<ip>
+  (e.g. Tailscale only).
+
+
+Docs
+----
+
+[idea] .review/ references
+  Why: docs point at .review/ which is gitignored and absent from the
+  repo. Either commit it or drop the references.
