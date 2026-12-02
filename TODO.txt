@@ -26,7 +26,10 @@ Canvas
       40x15 tiny pane · 60x20 small split · 80x24 VT100 (default) ·
       80x25 console · 100x30 laptop · 120x40 wide laptop ·
       132x43 VT 132-col · 160x50 large monitor · 200x60 full screen ·
-      45x30 phone portrait · 90x24 phone landscape
+      45x30 phone portrait · 90x24 phone landscape ·
+      100x60 iPad portrait (Moshi) · 140x45 iPad landscape (Moshi) ·
+      180x55 iPad Pro 13" landscape (Moshi) · 240x70 1440p full screen ·
+      320x90 4K full screen  (iPad sizes approximate — font dependent)
   - Canvas toolbar size dropdown (presets + custom). Resize goes through
     Session.applyAgentUpdate (term + root rect together) and queues a
     feedback message so the agent knows.
@@ -37,6 +40,20 @@ Canvas
   - Agent guide lists the presets; at project start the agent asks the
     target size together with the target runtime.
   Done when: all of the above works on the live canvas; gate passes.
+
+[groomed] Measure tool: real terminal size -> canvas
+  Why: preset sizes are guesses (font dependent, e.g. Moshi on iPad);
+  measure the terminal you actually use and design at exactly that size.
+  Decided:
+  - `make measure` (scripts/measure.ts): prints cols x rows of the
+    terminal it runs in and the matching preset, if any.
+  - --watch: reprint on every resize (SIGWINCH) — rotate the iPad to get
+    both orientations.
+  - --apply [design]: send the size to the canvas (new token-gated
+    endpoint -> Session.resizeTerm, same refuse-on-shrink rule, agent
+    notified). With --watch, each resize re-applies (debounced).
+  Depends on: terminal size presets (resizeTerm).
+  Done when: works over SSH/Moshi against the live canvas; gate passes.
 
 [idea] Direct manipulation
   Why: move/resize an element by dragging its edges instead of asking.
@@ -49,6 +66,20 @@ Canvas
 
 Rendering
 ---------
+
+[idea] Target profiles (look and limits per runtime)
+  Why: a ratatui app, a Charm (bubbletea/lipgloss/gum) app, a plain shell
+  script (tput/dialog/whiptail/gum) and a Textual app look and behave
+  differently. spec.target is recorded but changes nothing today.
+  Sketch:
+  - shared/targets.ts: per target -> colour depth (16 / 256 / truecolor),
+    border styles and default, widgets available, layout idioms
+    (padding/margins for Charm, docked header/footer for Textual), default theme.
+  - Canvas renders through the profile (colours quantized to its depth,
+    default borders); validator warns on things the target can't do.
+  - Agent guide gets per-target do/don't notes.
+  - Exporters per target (ratatui exists; Charm next).
+  Plan together with the shared renderer and bigger widget set.
 
 [idea] One shared cell-buffer renderer
   Why: the canvas (HTML divs), PNG screenshot (SVG) and preview.txt are
