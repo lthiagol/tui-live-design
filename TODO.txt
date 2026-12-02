@@ -18,30 +18,7 @@ How this file works
 Canvas
 ------
 
-[next] Terminal size presets  (groomed 2026-12-02)
-  Why: pick a realistic terminal size instead of typing cols/rows, and
-  see how a design fares at the sizes real users run.
-  Decided:
-  - Presets (shared module, used by client, server and agent guide):
-      40x15 tiny pane · 60x20 small split · 80x24 VT100 (default) ·
-      80x25 console · 100x30 laptop · 120x40 wide laptop ·
-      132x43 VT 132-col · 160x50 large monitor · 200x60 full screen ·
-      45x30 phone portrait · 90x24 phone landscape ·
-      100x60 iPad portrait (Moshi) · 140x45 iPad landscape (Moshi) ·
-      180x55 iPad Pro 13" landscape (Moshi) · 240x70 1440p full screen ·
-      320x90 4K full screen  (iPad sizes approximate — font dependent)
-  - Canvas toolbar size dropdown (presets + custom). Resize goes through
-    Session.applyAgentUpdate (term + root rect together) and queues a
-    feedback message so the agent knows.
-  - Shrinking that would push elements outside is REFUSED; the thread
-    lists the elements that don't fit. Growing always works.
-  - Size guides toggle: dashed outlines of the smaller presets over the
-    canvas, labelled, off by default.
-  - Agent guide lists the presets; at project start the agent asks the
-    target size together with the target runtime.
-  Done when: all of the above works on the live canvas; gate passes.
-
-[groomed] Measure tool: real terminal size -> canvas
+[next] Measure tool: real terminal size -> canvas
   Why: preset sizes are guesses (font dependent, e.g. Moshi on iPad);
   measure the terminal you actually use and design at exactly that size.
   Decided:
@@ -52,7 +29,6 @@ Canvas
   - --apply [design]: send the size to the canvas (new token-gated
     endpoint -> Session.resizeTerm, same refuse-on-shrink rule, agent
     notified). With --watch, each resize re-applies (debounced).
-  Depends on: terminal size presets (resizeTerm).
   Done when: works over SSH/Moshi against the live canvas; gate passes.
 
 [idea] Direct manipulation

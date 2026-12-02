@@ -5,6 +5,8 @@ Shipped work only. Planned work lives in `TODO.txt` until it ships.
 ## 2026-12-02
 
 ### Added
+- Terminal size presets (16: classic, splits, laptops, VT132, monitors up to 4K, phone, iPad/Moshi) with a toolbar size dropdown + custom size; shrinking that would cut elements is refused and names them; the agent is notified; the agent guide asks for the target size at project start (`758c8ac`).
+- Size guides overlay: dashed outlines of smaller presets over the canvas (`5ee5f80`).
 - Thread history replays on page load, reload and reconnect (`1c9705d`).
 - Changed/added elements highlight on each revision; the thread shows `(+A ~C −R)` counts (`36c8cf4`, `f9b33b3`).
 - Agent presence in the sidebar: listening / working · active Nm ago / no agent / disconnected (`00e98f6`).
