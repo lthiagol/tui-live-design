@@ -103,13 +103,14 @@ function emitNode(node: TuiNode, out: string[], notes: string[], varFor: (id: st
     case "grid": {
       const cols = node.data?.columns ?? [];
       const rows = node.data?.rows ?? [];
-      const widths = cols.map(() => "Constraint::Percentage(25)").join(", ");
+      // L3: an even split across the actual column count, not sized from content
+      const widths = cols.map(() => `Constraint::Ratio(1, ${cols.length})`).join(", ");
       const header = `Row::new(vec![${cols.map((c) => `Cell::from(${rustStr(c)})`).join(", ")}]).style(Style::default().fg(Color::DarkGray))`;
       const body = rows
         .map((row) => `            Row::new(vec![${row.map((c) => `Cell::from(${rustStr(c)})`).join(", ")}])`)
         .join(",\n");
       out.push(
-        `    // ${node.id}: grid (${rows.length} rows) — L3: column widths are approximated (25% each), not derived from content`,
+        `    // ${node.id}: grid (${rows.length} rows) — L3: columns split evenly (1/${cols.length} each), not sized from content`,
         `    let ${varName} = Table::new(`,
         `        vec![`,
         body || "            Row::new(vec![])",

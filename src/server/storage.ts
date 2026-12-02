@@ -1,8 +1,9 @@
-import { mkdir, open, readFile, readdir, rename } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, unlink } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TuiSpec } from "../shared/spec.js";
+import { isValidDesignName } from "../shared/names.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESIGNS_DIR = path.join(__dirname, "../../designs");
@@ -14,8 +15,10 @@ export interface SavedDesign {
 }
 
 function safeName(name: string): string {
-  if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-    throw new Error(`invalid design name "${name}" (use letters, digits, - and _)`);
+  if (!isValidDesignName(name)) {
+    throw new Error(
+      `invalid design name "${name}" (use lowercase letters, digits, - and _; max 40 chars)`,
+    );
   }
   return `${name}.json`;
 }
@@ -26,7 +29,7 @@ export async function saveDesign(
   name: string,
   dir: string = DESIGNS_DIR,
 ): Promise<string> {
-  await mkdir(DESIGNS_DIR, { recursive: true });
+  await mkdir(dir, { recursive: true });
   const file = path.join(dir, safeName(name));
   const body: SavedDesign = { savedAt: new Date().toISOString(), rev, spec };
   // L4/R2-L10: atomic write + fsync — a crash can't corrupt, and rename
@@ -36,6 +39,9 @@ export async function saveDesign(
   try {
     await fh.write(JSON.stringify(body, null, 2));
     await fh.sync();
+  } catch (err) {
+    await unlink(tmp).catch(() => {}); // no .tmp litter on failure (mirrors registry.ts)
+    throw err;
   } finally {
     await fh.close();
   }
@@ -58,6 +64,12 @@ export async function listDesigns(dir: string = DESIGNS_DIR): Promise<Array<{ na
     const out = [];
     for (const f of files.filter((f) => f.endsWith(".json")).sort()) {
       const name = f.replace(/\.json$/, "");
+      if (!isValidDesignName(name)) {
+        // legacy names (e.g. Foo.json) stay listed so they can be found, but
+        // loadDesign rejects them — flag instead of advertising a dead name
+        out.push({ name, savedAt: "(invalid name — rename file to lowercase to load)", rev: -1 });
+        continue;
+      }
       try {
         // L4: savedAt/rev are the first fields we write — read only the file
         // head instead of parsing every full design

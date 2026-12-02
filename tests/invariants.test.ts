@@ -6,7 +6,7 @@ import { renderSpecToSvg } from "../src/shared/svg.js";
 import { exportRatatui } from "../src/server/export/ratatui.js";
 import { isAuthorized } from "../src/server/auth.js";
 import { saveDesign, loadDesign, listDesigns } from "../src/server/storage.js";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readdir, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { IncomingMessage } from "node:http";
@@ -49,6 +49,13 @@ describe("validateSpec", () => {
       children: [{ id: "inner", kind: "text", rect: { x: 20, y: 1, w: 5, h: 1 } }],
     }];
     expect(validateSpec(s).errors.some((e) => e.includes("outside its parent"))).toBe(true);
+  });
+
+  it("reports a bad spec.target once, not once per node", () => {
+    const s = makeSpec();
+    s.target = 42 as unknown as string;
+    const targetErrors = validateSpec(s).errors.filter((e) => e.includes("spec.target"));
+    expect(targetErrors).toHaveLength(1);
   });
 
   it("rejects duplicate ids", () => {
@@ -157,6 +164,18 @@ describe("renderers", () => {
     expect(vars).toContain("n_a_b");
     expect(vars).toContain("n_a_b_2");
   });
+
+  it("ratatui export: grid columns split evenly by the actual column count", () => {
+    const s = makeSpec();
+    s.root.children!.push({
+      id: "g", kind: "grid", rect: { x: 0, y: 5, w: 30, h: 5 },
+      data: { columns: ["a", "b", "c"], rows: [["1", "2", "3"]] },
+    });
+    const code = exportRatatui(s);
+    expect(code).toContain("vec![Constraint::Ratio(1, 3), Constraint::Ratio(1, 3), Constraint::Ratio(1, 3)]");
+    expect(code).not.toContain("Percentage");
+    expect(code).toContain("columns split evenly (1/3 each)");
+  });
 });
 
 describe("auth (C1)", () => {
@@ -182,5 +201,40 @@ describe("storage (L4)", () => {
     const listed = await listDesigns(dir);
     expect(listed).toEqual([{ name: "demo", savedAt: expect.any(String), rev: 7 }]);
     await expect(saveDesign(spec, 1, "../evil", dir)).rejects.toThrow(/invalid design name/);
+  });
+
+  it("design names are lowercase-only (APFS aliasing, R3-M6)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "tui-test-"));
+    const spec = makeSpec();
+    await expect(saveDesign(spec, 1, "Demo", dir)).rejects.toThrow(/invalid design name/);
+    await saveDesign(spec, 1, "demo", dir);
+    await expect(loadDesign("Demo", dir)).rejects.toThrow(/invalid design name/);
+  });
+
+  it("listDesigns flags a legacy uppercase snapshot instead of advertising it (D1)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "tui-test-"));
+    // a file saved before the lowercase grammar: valid content, invalid name
+    await saveDesign(makeSpec(), 7, "legacy", dir);
+    await rename(path.join(dir, "legacy.json"), path.join(dir, "Foo.json"));
+    const listed = await listDesigns(dir);
+    expect(listed).toEqual([
+      { name: "Foo", savedAt: expect.stringContaining("rename file to lowercase"), rev: -1 },
+    ]);
+    await expect(loadDesign("Foo", dir)).rejects.toThrow(/invalid design name/);
+  });
+
+  it("saveDesign creates a fresh nested target directory", async () => {
+    const base = await mkdtemp(path.join(tmpdir(), "tui-test-"));
+    const dir = path.join(base, "nested", "designs");
+    await saveDesign(makeSpec(), 3, "fresh", dir);
+    expect((await loadDesign("fresh", dir)).rev).toBe(3);
+  });
+
+  it("saveDesign leaves no tmp file behind when the write fails", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "tui-test-"));
+    // BigInt makes JSON.stringify throw after the tmp file is already open
+    const bad = { ...makeSpec(), bigint: 1n } as unknown as TuiSpec;
+    await expect(saveDesign(bad, 1, "boom", dir)).rejects.toThrow();
+    expect(await readdir(dir)).toEqual([]);
   });
 });
