@@ -42,7 +42,8 @@ Rendering
     default borders); validator warns on things the target can't do.
   - Agent guide gets per-target do/don't notes.
   - Exporters per target (ratatui exists; Charm next).
-  Plan together with the shared renderer and bigger widget set.
+  Targets, in order: Charm (first exporter), plain shell, ratatui.
+  Build on top of the terminal emulation work.
 
 [next] Real terminal emulation (cell buffer + xterm.js)  (groomed 2026-12-02)
   Why: the canvas is HTML boxes imitating a terminal; box-drawing joins,
@@ -80,14 +81,10 @@ Server / tooling
   Why: when bound to one IP (e.g. Tailscale) the startup log still
   prints LAN/docker URLs that don't work.
 
-[idea] Persistent service bound to a chosen address
-  Why: `make install-service` hardcodes HOST=0.0.0.0; allow HOST=<ip>
-  (e.g. Tailscale only).
-
 
 Docs
 ----
 
-[idea] .review/ references
+[groomed] .review/ references
   Why: docs point at .review/ which is gitignored and absent from the
-  repo. Either commit it or drop the references.
+  repo. Decided: drop the references (history = git + CHANGELOG).
