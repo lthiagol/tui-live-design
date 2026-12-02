@@ -785,6 +785,12 @@ function connect() {
       case "system":
         renderSystem(withDiffSummary(msg.text), msg.at);
         break;
+      case "presence":
+        presence = { waiting: msg.waiting, lastAgentAt: msg.lastAgentAt };
+        // server-minus-client clock offset: ages are computed on the server's clock (no skew)
+        clockOffset = Number.isFinite(Date.parse(msg.now)) ? Date.parse(msg.now) - Date.now() : 0;
+        renderPresence();
+        break;
       case "error":
         renderSystem(`error: ${msg.message}`, new Date().toISOString());
         console.error("[server]", msg.message);
@@ -802,10 +808,61 @@ function connect() {
 
   ws.addEventListener("close", () => {
     console.log(`disconnected — retrying in ${reconnectDelay}ms`);
+    // waiters die with the connection/server: show disconnected until the next presence frame
+    presence = null;
+    renderPresence();
     setTimeout(connect, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, 15_000);
   });
 }
+
+// ---------------------------------------------------------------- presence
+const PRESENCE_WORKING_MS = 10 * 60_000;
+const COMPOSER_HINT = "Enter to send · Shift+Enter for newline";
+/** null = unknown (socket closed, no presence frame yet since reconnect) */
+let presence: { waiting: number; lastAgentAt: string | null } | null = { waiting: 0, lastAgentAt: null };
+/** serverNow − clientNow, taken from the last presence frame */
+let clockOffset = 0;
+
+function formatAge(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m`;
+}
+
+/** Derive listening / working / absent / disconnected; re-run on a timer so "working" decays locally. */
+function renderPresence(): void {
+  const el = document.getElementById("presence");
+  const hint = document.getElementById("composer-hint");
+  let state: "listening" | "working" | "absent" | "disconnected";
+  let age = NaN;
+  if (presence === null) state = "disconnected";
+  else {
+    const last = presence.lastAgentAt === null ? NaN : Date.parse(presence.lastAgentAt);
+    age = Date.now() + clockOffset - last;
+    if (presence.waiting > 0) state = "listening";
+    else if (Number.isFinite(age) && age < PRESENCE_WORKING_MS) state = "working";
+    else state = "absent";
+  }
+  if (el) {
+    el.className = `presence-${state}`;
+    el.textContent =
+      state === "listening"
+        ? "● agent listening"
+        : state === "working"
+          ? `◐ agent working · active ${formatAge(age)} ago`
+          : state === "disconnected"
+            ? "○ disconnected"
+            : "○ no agent";
+  }
+  if (hint) {
+    hint.textContent =
+      state === "listening"
+        ? COMPOSER_HINT
+        : `${COMPOSER_HINT} · no agent listening — messages queue until it checks in`;
+  }
+}
+setInterval(renderPresence, 5_000);
+renderPresence();
 
 if (TOKEN) connect();
 else {

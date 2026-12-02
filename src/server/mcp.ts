@@ -26,6 +26,16 @@ export function createMcpServer(deps: {
   /** discovery (M9-lite): all design sessions */
   listSessions: () => Promise<Array<{ name: string; rev: number; savedAt: string }>>;
 }): McpServer {
+  // presence: every tool resolves its session through here, so each call touches it
+  const rawResolve = deps.resolveSession;
+  deps = {
+    ...deps,
+    resolveSession: async (design) => {
+      const session = await rawResolve(design);
+      session.touchAgent();
+      return session;
+    },
+  };
   const server = new McpServer({
     name: "tui-live-design",
     version: "0.2.0",

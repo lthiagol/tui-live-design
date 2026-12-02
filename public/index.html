@@ -15,6 +15,7 @@
         <button type="button" id="design-new" title="create a new design">＋</button>
       </div>
       <div id="rev-label"><span id="design-label"></span> · rev <span id="rev-num">–</span><button type="button" id="toggle-fit" title="toggle fit-to-viewport scaling" aria-pressed="true">Fit</button><button type="button" id="toggle-grid" title="toggle cell grid overlay" aria-pressed="true">▦ grid</button></div>
+      <div id="presence" class="presence-absent" title="agent presence">○ no agent</div>
 
       <section id="thread" aria-label="design thread"></section>
 
@@ -29,7 +30,7 @@
           placeholder="ask about the selection, or request changes…"
         ></textarea>
         <div class="composer-row">
-          <span class="hint">Enter to send · Shift+Enter for newline</span>
+          <span class="hint" id="composer-hint">Enter to send · Shift+Enter for newline</span>
           <button type="submit" id="send-btn">Send</button>
         </div>
       </form>

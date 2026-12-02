@@ -80,6 +80,16 @@ body {
   color: var(--accent);
 }
 
+/* agent presence (u6): listening / working / absent */
+#presence {
+  font-size: 12px;
+  margin: -6px 0 12px;
+}
+#presence.presence-listening { color: var(--accent); }
+#presence.presence-working { color: var(--fg); }
+#presence.presence-absent,
+#presence.presence-disconnected { color: var(--dim); }
+
 /* cell-grid + fit toggles (same unset-button pattern as #design-new) */
 #toggle-grid,
 #toggle-fit {

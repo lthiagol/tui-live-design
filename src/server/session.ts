@@ -118,6 +118,44 @@ export class Session {
   /** blocked wait_for_feedback consumers, FIFO — longest-waiting first */
   private waiters: Waiter[] = [];
 
+  /** presence (not persisted): when an MCP tool last resolved this session */
+  lastAgentActivity: number | null = null;
+  private lastTouchEmit = 0;
+  /** min gap between touch-driven presence emits */
+  static readonly TOUCH_EMIT_MS = 5_000;
+
+  /** live wait_for_feedback consumers — read-only observation of the queue */
+  get waiting(): number {
+    return this.waiters.length;
+  }
+
+  presence(): Extract<ServerMessage, { type: "presence" }> {
+    return {
+      type: "presence",
+      waiting: this.waiters.length,
+      lastAgentAt: this.lastAgentActivity === null ? null : new Date(this.lastAgentActivity).toISOString(),
+      now: new Date().toISOString(),
+    };
+  }
+
+  /** best-effort: presence is advisory, so a throwing onEmit must never break waiter settle/queue */
+  private emitPresence(): void {
+    try {
+      this.onEmit(this.presence());
+    } catch (err) {
+      console.error("[presence] emit failed:", err);
+    }
+  }
+
+  /** Record agent activity (every MCP tool call); emits at most once per TOUCH_EMIT_MS. */
+  touchAgent(now = Date.now()): void {
+    this.lastAgentActivity = now;
+    if (now - this.lastTouchEmit >= Session.TOUCH_EMIT_MS) {
+      this.lastTouchEmit = now;
+      this.emitPresence();
+    }
+  }
+
   constructor(id: string) {
     this.id = id;
     this.spec = structuredClone(SAMPLE_SPEC);
@@ -278,7 +316,11 @@ export class Session {
   private notifyWaiters(): void {
     if (this.pendingMessages.length === 0) return;
     const waiter = this.waiters.shift();
-    if (waiter) waiter.deliver(this.drain());
+    if (waiter) {
+      waiter.deliver(this.drain());
+      this.lastAgentActivity = Date.now(); // the agent now holds the batch and is working on it
+      this.emitPresence();
+    }
     // with no waiters, messages accumulate — nothing is ever lost
   }
 
@@ -319,12 +361,15 @@ export class Session {
           const i = this.waiters.indexOf(waiter);
           if (i >= 0) this.waiters.splice(i, 1);
           settle({ messages: [], timedOut: true });
+          if (i >= 0) this.emitPresence();
         },
       };
       timer = setTimeout(() => {
         const i = this.waiters.indexOf(waiter);
         if (i >= 0) this.waiters.splice(i, 1);
         settle({ messages: [], timedOut: true });
+        this.lastAgentActivity = Date.now(); // a timed-out wait returns to a live agent
+        if (i >= 0) this.emitPresence();
       }, timeoutMs);
       timer.unref(); // R2-L7: a blocked waiter must not hold the event loop open
       if (liveness) {
@@ -341,6 +386,7 @@ export class Session {
         signal.addEventListener("abort", () => waiter.cancel(), { once: true });
       }
       this.waiters.push(waiter);
+      this.emitPresence();
     });
   }
 

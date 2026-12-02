@@ -148,4 +148,6 @@ export type ServerMessage =
   | { type: "user_message_echo"; message: UserMessage }
   | { type: "agent_message"; message: AgentMessage }
   | { type: "system"; text: string; at: string }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  /** agent presence (not persisted, no identity): live waiters + last agent activity; `now` = server clock for skew-free ages */
+  | { type: "presence"; waiting: number; lastAgentAt: string | null; now: string };

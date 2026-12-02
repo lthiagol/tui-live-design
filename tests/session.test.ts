@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { Session } from "../src/server/session.js";
 import { validateSpec } from "../src/server/validate.js";
 import { applyPatchOps } from "../src/shared/patch.js";
@@ -250,5 +250,127 @@ describe("thread replay snapshot (u2-history)", () => {
     expect(snap).toHaveLength(200);
     expect(snap[0]!.text).toBe("msg 50");
     expect(snap.at(-1)!.text).toBe("msg 249");
+  });
+});
+
+describe("agent presence (u6)", () => {
+  /** capture presence frames emitted by a session */
+  function track(s: Session): Array<{ waiting: number; lastAgentAt: string | null }> {
+    const seen: Array<{ waiting: number; lastAgentAt: string | null }> = [];
+    s.onEmit = (msg) => {
+      if (msg.type === "presence") seen.push({ waiting: msg.waiting, lastAgentAt: msg.lastAgentAt });
+    };
+    return seen;
+  }
+
+  it("emits on waiter add and deliver with the right counts", async () => {
+    const s = sessionWith(makeSpec());
+    const seen = track(s);
+    const p1 = s.waitForFeedback(1000);
+    const p2 = s.waitForFeedback(1000);
+    expect(seen.map((p) => p.waiting)).toEqual([1, 2]);
+    expect(s.waiting).toBe(2);
+    s.handleUserMessage({ selection: [], text: "hi" });
+    await p1;
+    expect(seen.map((p) => p.waiting)).toEqual([1, 2, 1]);
+    await p2; // times out
+    expect(seen.map((p) => p.waiting)).toEqual([1, 2, 1, 0]);
+  });
+
+  it("emits on timeout and on cancel", async () => {
+    const s = sessionWith(makeSpec());
+    const seen = track(s);
+    await s.waitForFeedback(20);
+    expect(seen.map((p) => p.waiting)).toEqual([1, 0]);
+    const ac = new AbortController();
+    const p = s.waitForFeedback(10_000, ac.signal);
+    ac.abort();
+    await p;
+    expect(seen.map((p) => p.waiting)).toEqual([1, 0, 1, 0]);
+    expect(s.waiting).toBe(0);
+  });
+
+  it("does not emit when a pre-aborted or immediately-satisfied wait never queues", async () => {
+    const s = sessionWith(makeSpec());
+    const seen = track(s);
+    const ac = new AbortController();
+    ac.abort();
+    await s.waitForFeedback(1000, ac.signal);
+    s.handleUserMessage({ selection: [], text: "queued" });
+    await s.waitForFeedback(1000);
+    expect(seen).toEqual([]);
+  });
+
+  it("touchAgent records activity and throttles emits to one per 5s", () => {
+    const s = sessionWith(makeSpec());
+    const seen = track(s);
+    const t0 = 1_000_000_000_000;
+    s.touchAgent(t0);
+    s.touchAgent(t0 + 1_000);
+    s.touchAgent(t0 + 4_999);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.lastAgentAt).toBe(new Date(t0).toISOString());
+    expect(s.lastAgentActivity).toBe(t0 + 4_999);
+    s.touchAgent(t0 + 5_000);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.lastAgentAt).toBe(new Date(t0 + 5_000).toISOString());
+    expect(s.presence()).toMatchObject({ type: "presence", waiting: 0, lastAgentAt: new Date(t0 + 5_000).toISOString() });
+  });
+
+  it("presence carries the server's current time (D3)", () => {
+    const s = sessionWith(makeSpec());
+    const before = Date.now();
+    const p = s.presence();
+    const now = Date.parse(p.now);
+    expect(now).toBeGreaterThanOrEqual(before);
+    expect(now).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("delivery and timeout stamp agent activity; cancel does not (D1)", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = sessionWith(makeSpec());
+      const seen = track(s);
+      const t0 = Date.now();
+      const p = s.waitForFeedback(120_000);
+      vi.advanceTimersByTime(90_000);
+      s.handleUserMessage({ selection: [], text: "late" });
+      await p;
+      expect(seen.at(-1)).toEqual({ waiting: 0, lastAgentAt: new Date(t0 + 90_000).toISOString() });
+      const p2 = s.waitForFeedback(120_000);
+      vi.advanceTimersByTime(120_000);
+      await p2;
+      expect(s.lastAgentActivity).toBe(t0 + 210_000);
+      const ac = new AbortController();
+      const p3 = s.waitForFeedback(120_000, ac.signal);
+      vi.advanceTimersByTime(30_000);
+      ac.abort();
+      await p3;
+      expect(s.lastAgentActivity).toBe(t0 + 210_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a throwing onEmit never breaks the waiter queue (D4)", async () => {
+    const s = sessionWith(makeSpec());
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      s.onEmit = (msg) => {
+        if (msg.type === "presence") throw new Error("boom");
+      };
+      const p1 = s.waitForFeedback(1000);
+      expect(s.waiting).toBe(1);
+      expect(() => s.handleUserMessage({ selection: [], text: "first" })).not.toThrow();
+      expect((await p1).messages.map((m) => m.text)).toEqual(["first"]);
+      const p2 = s.waitForFeedback(1000);
+      s.handleUserMessage({ selection: [], text: "second" });
+      const r2 = await p2;
+      expect(r2.timedOut).toBe(false);
+      expect(r2.messages.map((m) => m.text)).toEqual(["second"]);
+      expect(s.waiting).toBe(0);
+    } finally {
+      err.mockRestore();
+    }
   });
 });

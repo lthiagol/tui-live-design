@@ -85,6 +85,8 @@ setInterval(() => {
         ws.send(JSON.stringify({ type: "spec", spec: session.spec, rev: session.rev }));
         // thread frames skipped while stale are replayed here; the client replaces, so no duplicates
         ws.send(JSON.stringify({ type: "history", entries: session.threadSnapshot() }));
+        // presence only emits on change, so frames dropped while stale are resent here
+        ws.send(JSON.stringify(session.presence()));
       }
     }
   }
@@ -470,6 +472,7 @@ wss.on("connection", (ws: WebSocket, design: string) => {
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: "spec", spec: session.spec, rev: session.rev }));
       ws.send(JSON.stringify({ type: "history", entries: session.threadSnapshot() }));
+      ws.send(JSON.stringify(session.presence()));
     }
   });
 
