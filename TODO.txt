@@ -18,33 +18,25 @@ How this file works
 Canvas
 ------
 
-[next] Terminal size presets
+[next] Terminal size presets  (groomed 2026-12-02)
   Why: pick a realistic terminal size instead of typing cols/rows, and
   see how a design fares at the sizes real users run.
-  Proposal (to agree before building):
-  - Preset list, shared by client, server and the agent guide:
-      40x15   tiny (tmux pane / narrow split)
-      60x20   small split
-      80x24   classic VT100 default (current default)
-      80x25   Linux/DOS console
-      100x30  comfortable laptop
-      120x40  wide laptop / half 1440p screen
-      132x43  VT 132-column mode
-      160x50  large monitor
-      200x60  full-screen 1080p+
-      (phone SSH) 45x30 portrait, 90x24 landscape
-  - Canvas toolbar "size" dropdown with the presets + custom. Picking one
-    asks the server to resize the design; it goes through
-    Session.applyAgentUpdate like every other change. Growing always
-    works; shrinking is refused with the list of elements that would fall
-    outside. A resize also queues a feedback message so the agent knows.
-  - Optional "size guides" toggle: dashed outlines of the smaller presets
-    drawn over the canvas, so you see what gets cut on an 80x24 terminal
-    while designing at 120x40.
-  - Agent side: the design guide lists the presets; at project start the
-    agent asks for the target size together with the target runtime.
-  Open: shrink behaviour (refuse vs. offer to clip/scale), whether the
-  root rect auto-follows term size (it must, validation requires it).
+  Decided:
+  - Presets (shared module, used by client, server and agent guide):
+      40x15 tiny pane · 60x20 small split · 80x24 VT100 (default) ·
+      80x25 console · 100x30 laptop · 120x40 wide laptop ·
+      132x43 VT 132-col · 160x50 large monitor · 200x60 full screen ·
+      45x30 phone portrait · 90x24 phone landscape
+  - Canvas toolbar size dropdown (presets + custom). Resize goes through
+    Session.applyAgentUpdate (term + root rect together) and queues a
+    feedback message so the agent knows.
+  - Shrinking that would push elements outside is REFUSED; the thread
+    lists the elements that don't fit. Growing always works.
+  - Size guides toggle: dashed outlines of the smaller presets over the
+    canvas, labelled, off by default.
+  - Agent guide lists the presets; at project start the agent asks the
+    target size together with the target runtime.
+  Done when: all of the above works on the live canvas; gate passes.
 
 [idea] Direct manipulation
   Why: move/resize an element by dragging its edges instead of asking.
