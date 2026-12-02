@@ -201,6 +201,7 @@ function renderNode(node: TuiNode): HTMLElement {
   const el = document.createElement("div");
   el.className = `node node-${node.kind}`;
   el.dataset.id = node.id;
+  el.dataset.kind = node.kind;
   Object.assign(el.style, rectStyle(node.rect), styleOf(node));
   if (node.annotation) {
     el.dataset.hasAnnotation = "1";
@@ -416,10 +417,23 @@ function renderChips() {
   });
 }
 
+/** the node under a pointer event, or null for empty space. The root node
+ * covers the whole terminal, so a hit on it is empty space too. */
+function hitNode(ev: Event): HTMLElement | null {
+  const el = (ev.target as HTMLElement).closest<HTMLElement>(".node");
+  return el && el.dataset.kind !== "root" ? el : null;
+}
+
 termEl.addEventListener("click", (ev) => {
+  // the browser fires click after the mouseup that ended a region drag —
+  // that click must not wipe the region just committed
+  if (suppressNextClick) {
+    suppressNextClick = false;
+    return;
+  }
   if (!currentSpec) return;
-  const target = (ev.target as HTMLElement).closest<HTMLElement>(".node");
-  if (!target || target.dataset.id === "root") {
+  const target = hitNode(ev);
+  if (!target) {
     clearSelection();
     return;
   }
@@ -442,6 +456,8 @@ document.addEventListener("keydown", (ev) => {
 // region drag: mousedown on empty canvas space starts a cell-rect selection
 let dragStart: { cx: number; cy: number } | null = null;
 let lastDragRect: CellRect | null = null;
+/** set by mouseup when it commits a region; consumed by the click that follows */
+let suppressNextClick = false;
 
 function cellFromEvent(ev: MouseEvent): { cx: number; cy: number } {
   // getBoundingClientRect is POST-transform: frame is the VISUAL (scaled)
@@ -454,7 +470,10 @@ function cellFromEvent(ev: MouseEvent): { cx: number; cy: number } {
 }
 
 termEl.addEventListener("mousedown", (ev) => {
-  if (!currentSpec || (ev.target as HTMLElement).closest(".node")) return;
+  // every press starts a fresh gesture: a stale flag from an earlier drag
+  // whose click never fired must not swallow this one's click
+  suppressNextClick = false;
+  if (!currentSpec || hitNode(ev)) return;
   dragStart = cellFromEvent(ev);
   ev.preventDefault();
 });
@@ -476,8 +495,10 @@ termEl.addEventListener("mousemove", (ev) => {
 window.addEventListener("mouseup", () => {
   if (!dragStart) return;
   dragEl.style.display = "none";
-  if (lastDragRect) {
+  // a press that never left its cell is a plain click (clears selection), not a region
+  if (lastDragRect && (lastDragRect.w > 1 || lastDragRect.h > 1)) {
     regions.push({ ...lastDragRect });
+    suppressNextClick = true;
     syncSelection();
   }
   lastDragRect = null;
@@ -546,7 +567,6 @@ async function refreshSessionList() {
     });
     const sessions = (await res.json()) as Array<{ name: string }>;
     const select = document.getElementById("design-select") as HTMLSelectElement;
-    const current = select.value;
     select.replaceChildren(
       ...sessions.map((s) => {
         const opt = document.createElement("option");
@@ -561,7 +581,7 @@ async function refreshSessionList() {
         return opt;
       })()],
     );
-    select.value = current;
+    select.value = DESIGN; // the page's own design, always listed above
   } catch {
     // unauthenticated or offline — switcher stays empty
   }
@@ -634,7 +654,7 @@ function renderUserMessage(msg: UserMessage) {
     body.textContent = msg.text;
     div.appendChild(body);
   }
-  if (msg.selection.length > 0) div.appendChild(detailList(msg));
+  if (msg.selection.length > 0 || (msg.regions?.length ?? 0) > 0) div.appendChild(detailList(msg));
   addThreadEl(div);
 }
 
