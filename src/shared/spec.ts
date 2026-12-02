@@ -128,10 +128,21 @@ export interface AgentMessage {
 }
 
 /** Messages browser -> server */
-export type ClientMessage = {
-  type: "user_message";
-  message: { selection: SelectionRef[]; regions?: RegionRef[]; text: string };
-};
+export type ClientMessage =
+  | {
+      type: "user_message";
+      message: { selection: SelectionRef[]; regions?: RegionRef[]; text: string };
+    }
+  /** restore a kept revision: becomes a new revision + a synthetic user message */
+  | { type: "restore"; rev: number };
+
+/** One row of GET /api/revisions (newest first). */
+export interface RevisionInfo {
+  rev: number;
+  at: string;
+  note: string;
+  hasSpec: boolean;
+}
 
 /** One persisted thread entry, replayed on connect (text only, no selection). */
 export interface ThreadEntry {

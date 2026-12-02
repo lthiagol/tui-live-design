@@ -270,6 +270,12 @@ export class Session {
       text,
       at,
     };
+    this.enqueueUserMessage(message);
+    return message;
+  }
+
+  /** Shared tail for every user-side message: queue, thread digest, echo, wake one waiter. */
+  private enqueueUserMessage(message: UserMessage): void {
     this.pendingMessages.push(message);
     this.threadHistory.push({ who: "user", text: message.text, at: message.at });
     if (this.threadHistory.length > 200) this.threadHistory.splice(0, this.threadHistory.length - 200);
@@ -277,7 +283,48 @@ export class Session {
     console.log(`[user] selection=[${sel}] text="${message.text.slice(0, 80)}"`);
     this.onEmit({ type: "user_message_echo", message });
     this.notifyWaiters();
-    return message;
+  }
+
+  /** Revisions newest first; `hasSpec` is false for notes-only entries (pre-restart history). */
+  listRevisions(): Array<{ rev: number; at: string; note: string; hasSpec: boolean }> {
+    return this.revisions
+      .map(({ rev, at, note, spec }) => ({ rev, at, note, hasSpec: spec !== undefined }))
+      .reverse();
+  }
+
+  /** The kept snapshot for `rev` (a copy), or null when it was never kept / fell off the ring. */
+  revisionSpec(rev: number): TuiSpec | null {
+    const r = this.revisions.find((e) => e.rev === rev);
+    return r?.spec ? structuredClone(r.spec) : null;
+  }
+
+  /**
+   * User restored an earlier revision from the timeline. Goes through the
+   * single mutation funnel (validated against current rules, new revision),
+   * then tells the agent via the normal pending-queue path so a waiter wakes.
+   */
+  restoreRevision(rev: unknown): AgentUpdateResult {
+    if (typeof rev !== "number" || !Number.isInteger(rev)) {
+      throw new Error("invalid restore: rev must be an integer");
+    }
+    const snapshot = this.revisionSpec(rev);
+    if (!snapshot) throw new Error(`rev ${rev} is not kept — cannot restore it`);
+    // check before mutating: a restore the agent can't be told about must not happen
+    if (this.pendingMessages.length >= MAX_PENDING_MESSAGES) {
+      throw new Error(
+        `feedback queue full (${MAX_PENDING_MESSAGES}) — the agent is not calling wait_for_feedback; try again later`,
+      );
+    }
+    // no carryAnnotations: the snapshot's own annotations are what's restored
+    const result = this.applyAgentUpdate({ spec: snapshot, note: `user restored rev ${rev}` });
+    if (!result.ok) throw new Error(`restore of rev ${rev} rejected: ${result.error}`);
+    this.enqueueUserMessage({
+      id: randomUUID(),
+      selection: [],
+      text: `[canvas] I restored the design to rev ${rev} (now rev ${result.rev}). Re-read it with get_design before your next edit.`,
+      at: new Date().toISOString(),
+    });
+    return result;
   }
 
   /** Agent sent a message to the thread (via the MCP send_message tool). */
@@ -453,6 +500,8 @@ export class Session {
   handleClientMessage(msg: ClientMessage): void {
     if (msg.type === "user_message") {
       this.handleUserMessage(msg.message);
+    } else if (msg.type === "restore") {
+      this.restoreRevision(msg.rev);
     }
   }
 }

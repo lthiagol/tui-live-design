@@ -426,6 +426,28 @@ const httpServer = createServer(async (req, res) => {
       res.end(JSON.stringify({ ok: true, rev: reply.rev }));
       return;
     }
+    if (url.pathname === "/api/revisions") {
+      res.writeHead(200, withSecurityHeaders({ "content-type": "application/json" }));
+      res.end(JSON.stringify(session.listRevisions()));
+      return;
+    }
+    if (url.pathname === "/api/revision") {
+      // D3: Number(null) and Number("") are 0, so check the raw param first
+      const raw = url.searchParams.get("rev");
+      if (raw === null || !/^\d+$/.test(raw)) {
+        endError(res, 400, "rev must be a non-negative integer");
+        return;
+      }
+      const rev = Number(raw);
+      const spec = session.revisionSpec(rev);
+      if (!spec) {
+        endError(res, 404, `rev ${rev} is not kept`);
+        return;
+      }
+      res.writeHead(200, withSecurityHeaders({ "content-type": "application/json" }));
+      res.end(JSON.stringify({ rev, spec }));
+      return;
+    }
     if (url.pathname === "/api/spec") {
       const body = JSON.stringify({ design: designName, rev: session.rev, spec: session.spec });
       res.writeHead(200, withSecurityHeaders({ "content-type": "application/json" }));
@@ -482,7 +504,7 @@ wss.on("connection", (ws: WebSocket, design: string) => {
     void (async () => {
       try {
         const msg = JSON.parse(String(raw)) as { type?: string; message?: unknown };
-        if (msg.type === "user_message") {
+        if (msg.type === "user_message" || msg.type === "restore") {
           const now = Date.now();
           while (recentMessages.length > 0 && now - recentMessages[0]! > USER_MSG_WINDOW_MS) {
             recentMessages.shift();

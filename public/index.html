@@ -14,7 +14,8 @@
         <select id="design-select"></select>
         <button type="button" id="design-new" title="create a new design">＋</button>
       </div>
-      <div id="rev-label"><span id="design-label"></span> · rev <span id="rev-num">–</span><button type="button" id="toggle-fit" title="toggle fit-to-viewport scaling" aria-pressed="true">Fit</button><button type="button" id="toggle-grid" title="toggle cell grid overlay" aria-pressed="true">▦ grid</button></div>
+      <div id="rev-label"><span id="design-label"></span> · rev <span id="rev-num">–</span><button type="button" id="toggle-fit" title="toggle fit-to-viewport scaling" aria-pressed="true">Fit</button><button type="button" id="toggle-grid" title="toggle cell grid overlay" aria-pressed="true">▦ grid</button><button type="button" id="toggle-history" title="revision history" aria-pressed="false">History</button></div>
+      <div id="history" hidden aria-label="revision history"></div>
       <div id="presence" class="presence-absent" title="agent presence">○ no agent</div>
 
       <section id="thread" aria-label="design thread"></section>
@@ -37,6 +38,11 @@
     </aside>
 
     <main id="stage">
+      <div id="preview-banner" hidden>
+        Previewing rev <span id="preview-rev"></span> —
+        <button type="button" id="preview-back">Back to live</button> ·
+        <button type="button" id="preview-restore">Restore this</button>
+      </div>
       <!-- wrapper sized to the SCALED canvas: transform doesn't change layout
            flow, so this keeps #stage's centering + scroll honest -->
       <div id="term-scaler"><div id="term"></div></div>

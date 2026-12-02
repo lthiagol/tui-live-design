@@ -374,3 +374,92 @@ describe("agent presence (u6)", () => {
     }
   });
 });
+
+describe("revision timeline restore (u7)", () => {
+  function twoRevs(): { s: Session; rev1: number } {
+    const s = sessionWith(makeSpec());
+    const rev1 = s.rev;
+    const r = s.applyAgentUpdate({ ops: [{ op: "move", id: "btn", x: 5, y: 2 }] });
+    if (!r.ok) throw new Error(r.error);
+    return { s, rev1 };
+  }
+
+  it("lists revisions newest first with hasSpec; notes-only entries report false", () => {
+    const { s, rev1 } = twoRevs();
+    const list = s.listRevisions();
+    expect(list.map((r) => r.rev)).toEqual([rev1 + 1, rev1, 0]);
+    expect(list.every((r) => r.hasSpec)).toBe(true);
+    const restored = new Session("t2");
+    restored.restore(s.serialize());
+    expect(restored.listRevisions().map((r) => r.hasSpec)).toEqual([true, false, false]);
+    expect(restored.revisionSpec(rev1)).toBeNull();
+  });
+
+  it("creates a new revision equal to the snapshot, through the funnel", () => {
+    const { s, rev1 } = twoRevs();
+    const snapshot = s.revisionSpec(rev1)!;
+    const emitted: string[] = [];
+    s.onEmit = (m) => emitted.push(m.type);
+    const before = s.rev;
+    const r = s.restoreRevision(rev1);
+    expect(r.ok).toBe(true);
+    expect(s.rev).toBe(before + 1);
+    expect(s.spec).toEqual(snapshot);
+    expect(s.revisions.at(-1)!.note).toBe(`user restored rev ${rev1}`);
+    expect(emitted).toContain("spec");
+    expect(emitted).toContain("user_message_echo");
+  });
+
+  it("restores the snapshot's annotations, not the current ones", () => {
+    const { s, rev1 } = twoRevs();
+    s.applyAgentUpdate({ ops: [{ op: "annotate", id: "btn", text: "later note" }] });
+    s.restoreRevision(rev1);
+    expect(s.spec.root.children![1]!.annotation).toBeUndefined();
+  });
+
+  it("a snapshot failing current validation is rejected cleanly", () => {
+    const { s, rev1 } = twoRevs();
+    s.revisions.find((r) => r.rev === rev1)!.spec!.root.children![1]!.rect.w = 999;
+    const rev = s.rev;
+    const spec = structuredClone(s.spec);
+    expect(() => s.restoreRevision(rev1)).toThrow(/rejected/);
+    expect(s.rev).toBe(rev);
+    expect(s.spec).toEqual(spec);
+    expect(s.pendingMessages).toHaveLength(0);
+  });
+
+  it("errors on a missing snapshot or a bad rev", () => {
+    const { s } = twoRevs();
+    expect(() => s.restoreRevision(999)).toThrow(/not kept/);
+    expect(() => s.restoreRevision("1")).toThrow(/integer/);
+  });
+
+  it("wakes a waiting agent and records the message in the thread", async () => {
+    const { s, rev1 } = twoRevs();
+    const wait = s.waitForFeedback(1000);
+    const r = s.restoreRevision(rev1);
+    const got = await wait;
+    expect(got.timedOut).toBe(false);
+    expect(got.messages).toHaveLength(1);
+    expect(got.messages[0]!.selection).toEqual([]);
+    expect(got.messages[0]!.text).toBe(
+      `[canvas] I restored the design to rev ${rev1} (now rev ${r.rev}). Re-read it with get_design before your next edit.`,
+    );
+    expect(s.threadHistory.at(-1)).toMatchObject({ who: "user", text: got.messages[0]!.text });
+  });
+
+  it("is routed from a client restore frame", () => {
+    const { s, rev1 } = twoRevs();
+    s.handleClientMessage({ type: "restore", rev: rev1 });
+    expect(s.pendingMessages).toHaveLength(1);
+  });
+
+  it("respects the queue cap without mutating the design", () => {
+    const { s, rev1 } = twoRevs();
+    for (let i = 0; i < 50; i++) s.handleUserMessage({ selection: [], text: `m${i}` });
+    const rev = s.rev;
+    expect(() => s.restoreRevision(rev1)).toThrow(/queue full/);
+    expect(s.rev).toBe(rev);
+    expect(s.pendingMessages).toHaveLength(50);
+  });
+});

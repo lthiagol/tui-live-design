@@ -2,6 +2,7 @@ import type {
   AgentMessage,
   CellRect,
   ClientMessage,
+  RevisionInfo,
   SelectionRef,
   ServerMessage,
   ThreadEntry,
@@ -45,7 +46,8 @@ document.fonts?.ready.then(() => {
   if (Math.abs(fresh.w - CELL.w) > 0.01 || Math.abs(fresh.h - CELL.h) > 0.01) {
     CELL.w = fresh.w;
     CELL.h = fresh.h;
-    if (currentSpec) render(currentSpec);
+    const shown = shownSpec();
+    if (shown) render(shown); // D1: a re-render during preview redraws the preview
   }
 });
 
@@ -121,10 +123,16 @@ function fitScaleFor(needW: number, needH: number): number {
   return Math.min(1, availW / needW, availH / needH);
 }
 
+/** The spec on the canvas: the previewed revision while previewing, else the live spec. */
+function shownSpec(): TuiSpec | null {
+  return previewRev !== null ? previewSpec : currentSpec;
+}
+
 /** Apply the current mode to #term + #term-scaler. Called from render() (spec
  * or CELL size may have changed), on window resize, and on mode toggle. */
 function applyScale() {
-  const spec = currentSpec;
+  // D1: scale the spec that is actually drawn, not the live one, while previewing
+  const spec = shownSpec();
   if (!spec) return;
   const needW = spec.term.cols * CELL.w;
   const needH = spec.term.rows * CELL.h;
@@ -444,7 +452,7 @@ termEl.addEventListener("click", (ev) => {
     suppressNextClick = false;
     return;
   }
-  if (!currentSpec) return;
+  if (!currentSpec || previewRev !== null) return;
   const target = hitNode(ev);
   if (!target) {
     clearSelection();
@@ -486,7 +494,7 @@ termEl.addEventListener("mousedown", (ev) => {
   // every press starts a fresh gesture: a stale flag from an earlier drag
   // whose click never fired must not swallow this one's click
   suppressNextClick = false;
-  if (!currentSpec || hitNode(ev)) return;
+  if (!currentSpec || previewRev !== null || hitNode(ev)) return;
   dragStart = cellFromEvent(ev);
   ev.preventDefault();
 });
@@ -538,6 +546,7 @@ function buildSelectionRefs(): SelectionRef[] {
 }
 
 function send() {
+  if (previewRev !== null) return; // read-only while previewing an old revision
   const input = document.getElementById("composer-input") as HTMLTextAreaElement;
   const text = input.value.trim();
   const selection = buildSelectionRefs();
@@ -768,9 +777,13 @@ function connect() {
         diffBase = msg.spec;
         pendingDiff = diff;
         currentSpec = msg.spec;
+        liveRev = msg.rev;
+        document.getElementById("rev-num")!.textContent = String(msg.rev);
+        void refreshHistory();
+        // previewing: keep the stored live spec current, but don't replace the preview
+        if (previewRev !== null) break;
         render(msg.spec);
         if (diff) flashChanges(diff);
-        document.getElementById("rev-num")!.textContent = String(msg.rev);
         break;
       }
       case "history":
@@ -815,6 +828,113 @@ function connect() {
     reconnectDelay = Math.min(reconnectDelay * 2, 15_000);
   });
 }
+
+// ---------------------------------------------------------------- revision timeline
+
+/** rev being previewed read-only, or null when showing the live spec */
+let previewRev: number | null = null;
+/** the spec drawn while previewing (null when showing live) */
+let previewSpec: TuiSpec | null = null;
+/** bumped on every enterPreview/exitPreview; a fetch whose seq is stale is dropped (D2) */
+let previewSeq = 0;
+let liveRev: number | null = null;
+const historyEl = document.getElementById("history") as HTMLElement;
+const historyBtn = document.getElementById("toggle-history") as HTMLButtonElement;
+
+function authHeaders(): Record<string, string> {
+  return TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {};
+}
+
+async function refreshHistory(): Promise<void> {
+  if (historyEl.hidden) return;
+  try {
+    const res = await fetch(`/api/revisions?design=${encodeURIComponent(DESIGN)}`, { headers: authHeaders() });
+    if (!res.ok) return;
+    const rows = (await res.json()) as RevisionInfo[];
+    historyEl.replaceChildren(
+      ...rows.map((r) => {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "rev-row";
+        if (r.rev === liveRev) row.classList.add("live");
+        if (r.rev === previewRev) row.classList.add("previewing");
+        row.textContent = `rev ${r.rev} · ${timeOf(r.at)} · ${r.note}${r.hasSpec ? "" : " (not kept)"}`;
+        row.title = row.textContent;
+        row.disabled = !r.hasSpec;
+        row.addEventListener("click", () => {
+          if (r.rev === liveRev) exitPreview();
+          else void enterPreview(r.rev);
+        });
+        return row;
+      }),
+    );
+  } catch {
+    // offline — keep the last list
+  }
+}
+
+function setPreviewUi(): void {
+  const on = previewRev !== null;
+  document.getElementById("preview-banner")!.hidden = !on;
+  document.getElementById("preview-rev")!.textContent = on ? String(previewRev) : "";
+  const input = document.getElementById("composer-input") as HTMLTextAreaElement;
+  input.disabled = on;
+  input.placeholder = on ? `previewing rev ${previewRev}` : "ask about the selection, or request changes…";
+  (document.getElementById("send-btn") as HTMLButtonElement).disabled = on;
+  termEl.classList.toggle("previewing", on);
+}
+
+async function enterPreview(rev: number): Promise<void> {
+  const seq = ++previewSeq;
+  try {
+    const res = await fetch(`/api/revision?design=${encodeURIComponent(DESIGN)}&rev=${rev}`, { headers: authHeaders() });
+    // D2: the user clicked something else while this was in flight — drop the answer
+    if (seq !== previewSeq) return;
+    if (!res.ok) {
+      renderSystem(`rev ${rev} is no longer kept — cannot preview`, new Date().toISOString());
+      void refreshHistory();
+      return;
+    }
+    const body = (await res.json()) as { rev: number; spec: TuiSpec };
+    if (seq !== previewSeq) return;
+    previewRev = body.rev;
+    previewSpec = body.spec;
+    clearSelection();
+    setPreviewUi();
+    render(body.spec); // no highlight entering preview
+    void refreshHistory();
+  } catch {
+    if (seq !== previewSeq) return;
+    renderSystem(`could not load rev ${rev}`, new Date().toISOString());
+  }
+}
+
+function exitPreview(): void {
+  previewSeq++; // D2: an in-flight enterPreview must not re-enter preview
+  if (previewRev === null) return;
+  previewRev = null;
+  previewSpec = null;
+  setPreviewUi();
+  if (currentSpec) render(currentSpec); // latest live spec, no highlight
+  void refreshHistory();
+}
+
+historyBtn.addEventListener("click", () => {
+  historyEl.hidden = !historyEl.hidden;
+  historyBtn.classList.toggle("active", !historyEl.hidden);
+  historyBtn.setAttribute("aria-pressed", String(!historyEl.hidden));
+  void refreshHistory();
+});
+
+document.getElementById("preview-back")!.addEventListener("click", exitPreview);
+
+document.getElementById("preview-restore")!.addEventListener("click", () => {
+  if (previewRev === null) return;
+  const rev = previewRev;
+  if (!wsSend({ type: "restore", rev })) return;
+  // the restore arrives as a live spec (highlighted normally) — show live
+  exitPreview();
+});
 
 // ---------------------------------------------------------------- presence
 const PRESENCE_WORKING_MS = 10 * 60_000;
