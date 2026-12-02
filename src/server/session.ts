@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { applyPatchOps, type PatchOp } from "../shared/patch.js";
-import { validateSpec } from "./validate.js";
+import { MAX_DIM, validateSpec } from "./validate.js";
+import { presetFor } from "../shared/terminals.js";
 import type {
   AgentMessage,
   AgentMessageKind,
@@ -327,6 +328,54 @@ export class Session {
     return result;
   }
 
+  /**
+   * User picked a terminal size on the canvas toolbar. Same shape as
+   * restoreRevision: queue-room check, then the mutation funnel, then a
+   * synthetic user message so the agent learns about it.
+   */
+  resizeTerm(cols: unknown, rows: unknown): AgentUpdateResult {
+    const ok = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_DIM;
+    if (!ok(cols) || !ok(rows)) {
+      throw new Error(`invalid resize: cols and rows must be integers in 1..${MAX_DIM}`);
+    }
+    if (cols === this.spec.term.cols && rows === this.spec.term.rows) {
+      throw new Error(`already ${cols}x${rows}`);
+    }
+    if (this.pendingMessages.length >= MAX_PENDING_MESSAGES) {
+      throw new Error(
+        `feedback queue full (${MAX_PENDING_MESSAGES}) — the agent is not calling wait_for_feedback; try again later`,
+      );
+    }
+    const candidate = structuredClone(this.spec);
+    candidate.term = { cols, rows };
+    candidate.root.rect = { x: 0, y: 0, w: cols, h: rows };
+    // no carryAnnotations: the clone already carries them
+    const result = this.applyAgentUpdate({ spec: candidate, note: `user resized terminal to ${cols}x${rows}` });
+    if (!result.ok) {
+      const offenders: string[] = [];
+      const walk = (n: TuiNode): void => {
+        if (n !== this.spec.root && (n.rect.x + n.rect.w > cols || n.rect.y + n.rect.h > rows)) offenders.push(n.id);
+        for (const c of n.children ?? []) walk(c);
+      };
+      walk(this.spec.root);
+      throw new Error(
+        offenders.length > 0
+          ? `can't shrink to ${cols}x${rows} — these elements would fall outside: ${offenders.join(", ")}`
+          : `resize to ${cols}x${rows} rejected: ${result.error}`,
+      );
+    }
+    const preset = presetFor(cols, rows);
+    this.enqueueUserMessage({
+      id: randomUUID(),
+      selection: [],
+      text:
+        `[canvas] I resized the terminal to ${cols}x${rows}${preset ? ` (${preset.label})` : ""} — now rev ${result.rev}. ` +
+        `Re-read it with get_design before your next edit.`,
+      at: new Date().toISOString(),
+    });
+    return result;
+  }
+
   /** Agent sent a message to the thread (via the MCP send_message tool). */
   addAgentMessage(text: string, kind: AgentMessageKind): AgentMessage {
     if (typeof text !== "string" || text.length === 0) {
@@ -502,6 +551,8 @@ export class Session {
       this.handleUserMessage(msg.message);
     } else if (msg.type === "restore") {
       this.restoreRevision(msg.rev);
+    } else if (msg.type === "resize") {
+      this.resizeTerm(msg.cols, msg.rows);
     }
   }
 }

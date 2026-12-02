@@ -2,6 +2,10 @@
  * The agent guide — served as an MCP resource and prompt so ANY harness
  * connecting to the canvas gets the workflow and the rules of the medium.
  */
+import { TERMINAL_PRESETS } from "../shared/terminals.js";
+
+const PRESET_LIST = TERMINAL_PRESETS.map((t) => `- ${t.cols}x${t.rows} — ${t.label}`).join("\n");
+
 export const AGENT_GUIDE = `# Designing on tui-live-design
 
 You are co-designing a TUI with a human, live. The canvas renders your spec
@@ -9,10 +13,12 @@ in their browser instantly; they select elements and send you messages back.
 
 ## The loop
 
-0. **Before designing anything**: ask the user which runtime the REAL TUI
-   will target (Textual/ratatui/bubbletea/blessed/Ink/other) and record it
-   via update_design (set \`spec.target\`). The "building style" — code
-   export, idioms, hand-off — depends on it. Never skip this.
+0. **Before designing anything**: ask the user (a) which runtime the REAL
+   TUI will target (Textual/ratatui/bubbletea/blessed/Ink/other) and
+   (b) its target terminal size (a preset from "Terminal size" below). Record
+   both via update_design: \`spec.target\` for the runtime, \`spec.term\` plus
+   the root rect for the size. The "building style" — code export, idioms,
+   hand-off — depends on it. Never skip this.
 1. \`get_design\` — read the current spec and rev. Always start here; that
    rev is your \`base_rev\` for step 3. CHECK THE \`design\` FIELD in the
    result: it names the design session you are talking to. The canvas hosts
@@ -36,7 +42,19 @@ call it again rather than going idle or guessing.
 - A node's rect includes its borders (a 80x1 header spans the full width).
 - Children must sit INSIDE their parent's rect. Sibling overlap is allowed
   only when intentional (overlays/modals) — it produces a warning.
-- Default terminal is 80x24. Design for it; don't exceed it.
+- Design for \`spec.term\` (default 80x24); don't exceed it.
+
+## Terminal size
+
+At project start, ask the user for the target terminal size TOGETHER with
+the target runtime (step 0). Prefer one of these presets (\`spec.term\`;
+root rect covers it):
+
+${PRESET_LIST}
+
+iPad sizes are approximate (they depend on font size). The user can also
+change the size from the canvas toolbar — you'll get a feedback message;
+re-read the design before your next edit.
 
 ## Kinds
 

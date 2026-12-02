@@ -504,7 +504,7 @@ wss.on("connection", (ws: WebSocket, design: string) => {
     void (async () => {
       try {
         const msg = JSON.parse(String(raw)) as { type?: string; message?: unknown };
-        if (msg.type === "user_message" || msg.type === "restore") {
+        if (msg.type === "user_message" || msg.type === "restore" || msg.type === "resize") {
           const now = Date.now();
           while (recentMessages.length > 0 && now - recentMessages[0]! > USER_MSG_WINDOW_MS) {
             recentMessages.shift();

@@ -13,6 +13,7 @@ import type {
 import { changedNodeIds, type SpecDiff } from "../shared/diff.js";
 import { themeByName } from "../shared/themes.js";
 import { isValidDesignName, DESIGN_PATH_RE } from "../shared/names.js";
+import { TERMINAL_PRESETS, presetFor } from "../shared/terminals.js";
 
 // ---------------------------------------------------------------- cell grid
 
@@ -806,6 +807,7 @@ function connect() {
         currentSpec = msg.spec;
         liveRev = msg.rev;
         document.getElementById("rev-num")!.textContent = String(msg.rev);
+        syncSizeSelect();
         void refreshHistory();
         // previewing: keep the stored live spec current, but don't replace the preview
         if (previewRev !== null) break;
@@ -909,7 +911,46 @@ function setPreviewUi(): void {
   input.placeholder = on ? `previewing rev ${previewRev}` : "ask about the selection, or request changes…";
   (document.getElementById("send-btn") as HTMLButtonElement).disabled = on;
   termEl.classList.toggle("previewing", on);
+  sizeSelect.disabled = on;
 }
+
+// ---- terminal size dropdown (u9): presets + custom; the server refuses bad shrinks
+const sizeSelect = document.getElementById("size-select") as HTMLSelectElement;
+
+function syncSizeSelect(): void {
+  sizeSelect.replaceChildren();
+  const term = currentSpec?.term;
+  const preset = term ? presetFor(term.cols, term.rows) : undefined;
+  if (term && !preset) {
+    sizeSelect.append(new Option(`custom ${term.cols}×${term.rows}`, "current"));
+  }
+  for (const t of TERMINAL_PRESETS) sizeSelect.append(new Option(`${t.cols}×${t.rows} · ${t.label}`, t.id));
+  sizeSelect.append(new Option("custom…", "custom"));
+  sizeSelect.value = preset ? preset.id : "current";
+}
+
+sizeSelect.addEventListener("change", () => {
+  const choice = sizeSelect.value;
+  let cols: number, rows: number;
+  if (choice === "custom") {
+    const raw = prompt("terminal size as cols x rows (e.g. 100x30)", "");
+    const m = raw?.trim().match(/^(\d+)\s*[x×]\s*(\d+)$/i);
+    if (!m) {
+      if (raw) renderSystem(`invalid size "${raw}" — use cols x rows, e.g. 100x30`, new Date().toISOString());
+      syncSizeSelect();
+      return;
+    }
+    cols = Number(m[1]);
+    rows = Number(m[2]);
+  } else {
+    const t = TERMINAL_PRESETS.find((p) => p.id === choice);
+    if (!t) return;
+    ({ cols, rows } = t);
+  }
+  syncSizeSelect(); // show the live size until the server confirms with a spec frame
+  if (previewRev !== null) return;
+  wsSend({ type: "resize", cols, rows });
+});
 
 async function enterPreview(rev: number): Promise<void> {
   const seq = ++previewSeq;

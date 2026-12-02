@@ -134,7 +134,9 @@ export type ClientMessage =
       message: { selection: SelectionRef[]; regions?: RegionRef[]; text: string };
     }
   /** restore a kept revision: becomes a new revision + a synthetic user message */
-  | { type: "restore"; rev: number };
+  | { type: "restore"; rev: number }
+  /** resize the terminal (term + root rect): new revision + a synthetic user message */
+  | { type: "resize"; cols: number; rows: number };
 
 /** One row of GET /api/revisions (newest first). */
 export interface RevisionInfo {

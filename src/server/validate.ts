@@ -17,7 +17,7 @@ const KINDS = new Set([
   "statusbar",
 ]);
 
-const MAX_DIM = 500;
+export const MAX_DIM = 500;
 // payload caps (M3/M5): keep specs renderable and screenshots cheap
 const MAX_NODES = 2_000;
 const MAX_CHILDREN = 100;

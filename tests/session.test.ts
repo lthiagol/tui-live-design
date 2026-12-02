@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { Session } from "../src/server/session.js";
-import { validateSpec } from "../src/server/validate.js";
+import { MAX_DIM, validateSpec } from "../src/server/validate.js";
+import { TERMINAL_PRESETS, presetFor } from "../src/shared/terminals.js";
 import { applyPatchOps } from "../src/shared/patch.js";
 import type { TuiSpec } from "../src/shared/spec.js";
 
@@ -461,5 +462,89 @@ describe("revision timeline restore (u7)", () => {
     expect(() => s.restoreRevision(rev1)).toThrow(/queue full/);
     expect(s.rev).toBe(rev);
     expect(s.pendingMessages).toHaveLength(50);
+  });
+});
+
+describe("terminal resize (u9)", () => {
+  it("grows: new rev, term + root rect updated, annotations kept", () => {
+    const s = sessionWith(makeSpec());
+    s.applyAgentUpdate({ ops: [{ op: "annotate", id: "btn", text: "note" }] });
+    const before = s.rev;
+    const r = s.resizeTerm(120, 40);
+    expect(r.ok).toBe(true);
+    expect(s.rev).toBe(before + 1);
+    expect(s.spec.term).toEqual({ cols: 120, rows: 40 });
+    expect(s.spec.root.rect).toEqual({ x: 0, y: 0, w: 120, h: 40 });
+    expect(s.spec.root.children![1]!.annotation).toBe("note");
+    expect(s.revisions.at(-1)!.note).toBe("user resized terminal to 120x40");
+  });
+
+  it("refuses a shrink, listing exactly the offending ids, state unchanged", () => {
+    const s = sessionWith(makeSpec());
+    const rev = s.rev;
+    const spec = structuredClone(s.spec);
+    expect(() => s.resizeTerm(60, 20)).toThrow(
+      "can't shrink to 60x20 — these elements would fall outside: box",
+    );
+    expect(s.rev).toBe(rev);
+    expect(s.spec).toEqual(spec);
+    expect(s.pendingMessages).toHaveLength(0);
+  });
+
+  it("rejects same size and out-of-range / non-integer sizes", () => {
+    const s = sessionWith(makeSpec());
+    expect(() => s.resizeTerm(80, 24)).toThrow("already 80x24");
+    expect(() => s.resizeTerm(0, 24)).toThrow(/invalid resize/);
+    expect(() => s.resizeTerm(80, MAX_DIM + 1)).toThrow(/invalid resize/);
+    expect(() => s.resizeTerm(80.5, 24)).toThrow(/invalid resize/);
+    expect(() => s.resizeTerm("80", 24)).toThrow(/invalid resize/);
+  });
+
+  it("checks queue room before mutating", () => {
+    const s = sessionWith(makeSpec());
+    for (let i = 0; i < 50; i++) s.handleUserMessage({ selection: [], text: `m${i}` });
+    const rev = s.rev;
+    expect(() => s.resizeTerm(100, 30)).toThrow(/queue full/);
+    expect(s.rev).toBe(rev);
+    expect(s.spec.term).toEqual({ cols: 80, rows: 24 });
+  });
+
+  it("wakes a waiting agent and records the message in the thread", async () => {
+    const s = sessionWith(makeSpec());
+    const wait = s.waitForFeedback(1000);
+    const r = s.resizeTerm(100, 30);
+    const got = await wait;
+    expect(got.messages).toHaveLength(1);
+    expect(got.messages[0]!.text).toBe(
+      `[canvas] I resized the terminal to 100x30 (laptop) — now rev ${r.rev}. Re-read it with get_design before your next edit.`,
+    );
+    expect(s.threadHistory.at(-1)).toMatchObject({ who: "user", text: got.messages[0]!.text });
+  });
+
+  it("omits the label for a custom size", () => {
+    const s = sessionWith(makeSpec());
+    s.resizeTerm(81, 24);
+    expect(s.pendingMessages[0]!.text).toContain("resized the terminal to 81x24 — now rev");
+  });
+
+  it("is routed from a client resize frame", () => {
+    const s = sessionWith(makeSpec());
+    s.handleClientMessage({ type: "resize", cols: 100, rows: 30 });
+    expect(s.spec.term).toEqual({ cols: 100, rows: 30 });
+    expect(s.pendingMessages).toHaveLength(1);
+  });
+});
+
+describe("terminal presets (u9)", () => {
+  it("are within MAX_DIM with unique ids, and presetFor finds them", () => {
+    const ids = new Set(TERMINAL_PRESETS.map((t) => t.id));
+    expect(ids.size).toBe(TERMINAL_PRESETS.length);
+    for (const t of TERMINAL_PRESETS) {
+      expect(Number.isInteger(t.cols) && t.cols >= 1 && t.cols <= MAX_DIM).toBe(true);
+      expect(Number.isInteger(t.rows) && t.rows >= 1 && t.rows <= MAX_DIM).toBe(true);
+      expect(presetFor(t.cols, t.rows)).toBe(t);
+    }
+    expect(TERMINAL_PRESETS).toHaveLength(16);
+    expect(presetFor(81, 24)).toBeUndefined();
   });
 });
