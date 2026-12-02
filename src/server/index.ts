@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { networkInterfaces } from "node:os";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { readdirSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +17,25 @@ import type { ServerMessage } from "../shared/spec.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "../../public");
+const FONTS_DIR = path.join(PUBLIC_DIR, "fonts");
+const FONT_TYPES: Record<string, string> = {
+  ttf: "font/ttf",
+  woff2: "font/woff2",
+  txt: "text/plain; charset=utf-8",
+  md: "text/markdown; charset=utf-8",
+};
+const FONT_NAME_RE = /^[A-Za-z0-9._-]+\.(ttf|woff2|txt|md)$/;
+// Fixed allow-list: the files present at startup — /fonts/<x> is served only
+// on an exact match, so no path can escape the directory.
+const FONT_FILES: ReadonlySet<string> = new Set(
+  (() => {
+    try {
+      return readdirSync(FONTS_DIR).filter((f) => FONT_NAME_RE.test(f) && path.basename(f) === f);
+    } catch {
+      return [];
+    }
+  })(),
+);
 
 const PORT = Number(process.env.PORT ?? 7422);
 /** Bind address. Secure-by-default: loopback. Explicitly set HOST=0.0.0.0 for
@@ -337,7 +357,24 @@ const httpServer = createServer(async (req, res) => {
               ? "index.html"
               : null;
 
-    // C1: everything except the static shell requires the token
+    // Bundled fonts are public inert assets, like the shell above.
+    if (url.pathname.startsWith("/fonts/")) {
+      const name = url.pathname.slice("/fonts/".length);
+      if (!FONT_FILES.has(name)) {
+        res.writeHead(404, withSecurityHeaders({ "content-type": "text/plain" }));
+        res.end("not found");
+        return;
+      }
+      const contents = await readFile(path.join(FONTS_DIR, name));
+      res.writeHead(200, withSecurityHeaders({
+        "content-type": FONT_TYPES[name.slice(name.lastIndexOf(".") + 1)]!,
+        "cache-control": "public, max-age=31536000, immutable",
+      }));
+      res.end(contents);
+      return;
+    }
+
+    // C1: everything except the static shell and fonts requires the token
     if (!staticPath && !isAuthorized(req, url, TOKEN)) {
       unauthorized(res);
       return;

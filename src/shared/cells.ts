@@ -53,6 +53,16 @@ interface Clip {
 }
 
 // --- box-drawing junctions (table-driven) ---------------------------------
+/**
+ * Neutralise control characters before they reach a cell: TAB → space, any
+ * other C0 (U+0000–U+001F), DEL or C1 (U+007F–U+009F) → U+FFFD. Keeps
+ * ESC/CSI/OSC etc. out of every grid consumer (canvas, PNG, preview, ANSI).
+ */
+export function safeGlyph(ch: string): string {
+  if (ch === "\t") return " ";
+  return /^[\x00-\x1f\x7f-\x9f]$/u.test(ch) ? "\uFFFD" : ch;
+}
+
 // Each box char = a set of arms (U, D, L, R) and a weight. Drawing a border
 // char over an existing one of the same weight unions the arms; mixed
 // weights fall back to the newer char.
@@ -97,7 +107,7 @@ export function renderToCells(spec: TuiSpec, opts: { theme?: ThemeColors } = {})
     for (const ch of s) {
       if (inClip(c, gx, y)) {
         const cell = cells[y * cols + gx]!;
-        cell.ch = ch;
+        cell.ch = safeGlyph(ch);
         cell.fg = st.fg;
         cell.bold = st.bold;
         cell.dim = st.dim;
@@ -110,7 +120,7 @@ export function renderToCells(spec: TuiSpec, opts: { theme?: ThemeColors } = {})
   const putBox = (c: Clip, x: number, y: number, ch: string, fg: string) => {
     if (!inClip(c, x, y)) return;
     const cell = cells[y * cols + x]!;
-    cell.ch = mergeBox(cell.ch, ch);
+    cell.ch = safeGlyph(mergeBox(cell.ch, ch));
     cell.fg = fg;
     cell.bold = false;
     cell.dim = false;

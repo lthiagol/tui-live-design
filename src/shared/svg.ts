@@ -21,7 +21,7 @@ export const DEFAULT_THEME: ThemeColors = {
 
 const CW = 10; // cell width, px
 const CH = 18; // cell height, px
-const FONT = "Menlo, Monaco, DejaVu Sans Mono, monospace";
+const FONT = "JetBrainsMono Nerd Font Mono, Menlo, Monaco, DejaVu Sans Mono, monospace";
 const BASELINE = 13; // text baseline within a cell
 
 function esc(s: string): string {

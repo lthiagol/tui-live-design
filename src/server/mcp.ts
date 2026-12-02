@@ -1,9 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { renderSpecToSvg } from "../shared/svg.js";
 import { renderSpecToText } from "../shared/text.js";
-import { themeByName } from "../shared/themes.js";
-import { Resvg } from "@resvg/resvg-js";
+import { specToPng } from "./render-png.js";
 import { AGENT_GUIDE, GUIDE_URI } from "./agent-guide.js";
 import { listDesigns, loadDesign, saveDesign } from "./storage.js";
 import { writeBundle } from "./export/bundle.js";
@@ -238,11 +236,7 @@ export function createMcpServer(deps: {
     async ({ scale, design }) => {
       const session = await deps.resolveSession(design);
       const clamped = Math.min(Math.max(scale ?? 2, 0.5), 4); // M4: cap raster size
-      const svg = renderSpecToSvg(session.spec, {
-        scale: clamped,
-        theme: themeByName(session.spec.theme).colors,
-      });
-      const png = new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng();
+      const png = specToPng(session.spec, clamped);
       return {
         content: [
           {

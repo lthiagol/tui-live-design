@@ -1,10 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Resvg } from "@resvg/resvg-js";
+import { specToPng } from "../render-png.js";
 import { renderSpecToText } from "../../shared/text.js";
-import { renderSpecToSvg } from "../../shared/svg.js";
-import { themeByName } from "../../shared/themes.js";
 import type { Session } from "../session.js";
 import type { TuiNode } from "../../shared/spec.js";
 
@@ -79,8 +77,7 @@ export async function writeBundle(
 
   await write("design.json", JSON.stringify(session.spec, null, 2));
   await write("preview.txt", renderSpecToText(session.spec) + "\n");
-  const svg = renderSpecToSvg(session.spec, { theme: themeByName(session.spec.theme).colors });
-  await write("preview.png", Buffer.from(new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng()));
+  await write("preview.png", specToPng(session.spec));
   await write("notes.md", buildNotesMarkdown(session));
   return { dir, files };
 }
