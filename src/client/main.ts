@@ -9,6 +9,7 @@ import type {
   TuiSpec,
   UserMessage,
 } from "../shared/spec.js";
+import { changedNodeIds, type SpecDiff } from "../shared/diff.js";
 import { themeByName } from "../shared/themes.js";
 import { isValidDesignName, DESIGN_PATH_RE } from "../shared/names.js";
 
@@ -297,6 +298,17 @@ function render(spec: TuiSpec) {
     }
   }
   syncSelection();
+}
+
+/** Glow the nodes a revision added or changed (CSS fades the classes out). */
+function flashChanges(diff: SpecDiff) {
+  const flash = new Map<string, string>();
+  for (const id of diff.changed) flash.set(id, "flash-changed");
+  for (const id of diff.added) flash.set(id, "flash-added");
+  for (const el of termEl.querySelectorAll<HTMLElement>(".node")) {
+    const cls = flash.get(el.dataset.id ?? "");
+    if (cls) el.classList.add(cls);
+  }
 }
 
 /** Push theme preset colors into the CSS custom properties. */
@@ -706,6 +718,22 @@ function renderSystem(text: string, at: string) {
 // ---------------------------------------------------------------- websocket
 
 let currentSpec: TuiSpec | null = null;
+// the spec the next revision is diffed against; null until the first spec after (re)connect
+let diffBase: TuiSpec | null = null;
+// diff of the latest revision, consumed by its "rev N applied" system line
+let pendingDiff: SpecDiff | null = null;
+
+/** Appends "(+added ~changed −removed)" to the "rev N applied" line when counts are non-zero. */
+function withDiffSummary(text: string): string {
+  const diff = pendingDiff;
+  if (!diff || !/^rev \d+ applied/.test(text)) return text;
+  pendingDiff = null;
+  const added = diff.added.length;
+  const changed = diff.changed.length;
+  const removed = diff.removed.length;
+  if (added + changed + removed === 0) return text;
+  return `${text} (+${added} ~${changed} −${removed})`;
+}
 
 const wsProtocol = location.protocol === "https:" ? "wss" : "ws";
 let ws: WebSocket;
@@ -735,11 +763,16 @@ function connect() {
       return;
     }
     switch (msg.type) {
-      case "spec":
+      case "spec": {
+        const diff = diffBase ? changedNodeIds(diffBase, msg.spec) : null;
+        diffBase = msg.spec;
+        pendingDiff = diff;
         currentSpec = msg.spec;
         render(msg.spec);
+        if (diff) flashChanges(diff);
         document.getElementById("rev-num")!.textContent = String(msg.rev);
         break;
+      }
       case "history":
         renderHistory(msg.entries);
         break;
@@ -750,7 +783,7 @@ function connect() {
         renderAgentMessage(msg.message);
         break;
       case "system":
-        renderSystem(msg.text, msg.at);
+        renderSystem(withDiffSummary(msg.text), msg.at);
         break;
       case "error":
         renderSystem(`error: ${msg.message}`, new Date().toISOString());
@@ -762,6 +795,9 @@ function connect() {
   ws.addEventListener("open", () => {
     console.log("connected to design server");
     reconnectDelay = 1000;
+    // the server resyncs with a spec on open: nothing to diff against, nothing to highlight
+    diffBase = null;
+    pendingDiff = null;
   });
 
   ws.addEventListener("close", () => {

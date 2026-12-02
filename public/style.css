@@ -376,6 +376,38 @@ body {
   z-index: 3;
 }
 
+/* nodes added or changed by the latest revision glow, then fade (client flashChanges) */
+.node.flash-added,
+.node.flash-changed {
+  animation: node-glow 2s ease-out;
+}
+
+@keyframes node-glow {
+  from {
+    box-shadow: 0 0 0 2px var(--accent), 0 0 12px var(--accent);
+  }
+  to {
+    box-shadow: 0 0 0 2px transparent, 0 0 0 transparent;
+  }
+}
+
+/* reduced motion: a static outline for the same 2s, no glow */
+@media (prefers-reduced-motion: reduce) {
+  .node.flash-added,
+  .node.flash-changed {
+    animation: node-hold 2s step-end;
+  }
+}
+
+@keyframes node-hold {
+  from {
+    outline: 2px solid var(--accent);
+  }
+  to {
+    outline: 2px solid transparent;
+  }
+}
+
 /* annotation pin (element has a persistent note) */
 .node[data-has-annotation]::after {
   content: "★";
