@@ -1,3 +1,18 @@
+/* bundled JetBrainsMono Nerd Font Mono (served at /fonts/, CSP font-src 'self') */
+@font-face {
+  font-family: "JetBrainsMono Nerd Font Mono";
+  font-weight: 400;
+  font-style: normal;
+  src: url("/fonts/JetBrainsMonoNerdFontMono-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "JetBrainsMono Nerd Font Mono";
+  font-weight: 700;
+  font-style: normal;
+  src: url("/fonts/JetBrainsMonoNerdFontMono-Bold.ttf") format("truetype");
+}
+
 :root {
   --bg: #1a1b26;
   --term-bg: #24283b;
@@ -336,20 +351,18 @@ body {
   background: var(--term-bg);
   border-radius: 8px;
   box-shadow: 0 8px 32px rgb(0 0 0 / 0.45);
-  font-family: "JetBrains Mono", "Fira Code", Menlo, monospace;
-  font-size: 16px;
-  line-height: 1;
   color: var(--fg);
   overflow: hidden;
 }
 
-/* faint terminal cell matrix, painted under the nodes; --border follows the
-   active theme preset (applyTheme), so the grid recolors with it */
+/* faint terminal cell matrix, drawn ABOVE the text at low alpha (every cell
+   has an opaque bg in the ANSI stream, so it could not show through from
+   behind); --border follows the active theme preset (applyTheme) */
 .cell-grid {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  --grid-line: color-mix(in srgb, var(--border) 55%, transparent);
+  --grid-line: color-mix(in srgb, var(--border) 35%, transparent);
   /* layers 1-2: cell tiles (background-size set from CELL in main.ts);
      layers 3-4: the right/bottom edge lines the tiles can't reach */
   background-image:
@@ -360,13 +373,12 @@ body {
   background-repeat: repeat, repeat, no-repeat, no-repeat;
 }
 
-/* size guides: dashed outlines of the smaller presets, anchored top-left.
-   z-index 1 puts them above plain nodes, below selected nodes (2) and drags (4) */
+/* size guides: dashed outlines of the smaller presets, anchored top-left
+   (overlay paint order is set by DOM order in main.ts) */
 .size-guides {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 1;
 }
 
 .size-guide {
@@ -386,31 +398,59 @@ body {
   white-space: pre;
 }
 
-/* every spec node is an absolutely-positioned cell-aligned box */
-.node {
+/* ---------------------------------------------------- canvas layers (e3b)
+   #term (theme bg) > .xterm-host (transparent xterm.js) > .canvas-overlay
+   (pointer-events: none) > .hit-layer (transparent, receives all pointer
+   events — xterm never sees them) */
+.xterm-host {
   position: absolute;
-  white-space: pre;
-  cursor: pointer;
+  left: 0;
+  top: 0;
+}
+
+/* scrollback is 0: never show a scrollbar */
+.xterm-host .xterm .xterm-viewport {
+  overflow-y: hidden;
+}
+
+.canvas-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.canvas-overlay > div {
+  position: absolute;
+  inset: 0;
+}
+
+.hit-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  cursor: default;
   user-select: none;
 }
 
-.node:hover {
+.hit-layer.over-node {
+  cursor: pointer;
+}
+
+.canvas-overlay .hover-outline {
+  inset: auto;
   outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent);
   outline-offset: -1px;
 }
 
-.node-root {
-  cursor: default;
-}
-
 /* selected: outline + numbered badge */
-.node.selected {
+.sel-outline {
+  position: absolute;
   outline: 2px solid var(--select);
   outline-offset: -1px;
-  z-index: 2;
 }
 
-.node.selected::before {
+.sel-outline::before {
   content: attr(data-sel);
   position: absolute;
   top: -9px;
@@ -421,83 +461,85 @@ body {
   place-items: center;
   background: var(--select);
   color: #1a1b26;
+  font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 10px;
   font-weight: 700;
   border-radius: 50%;
-  z-index: 3;
 }
 
 /* nodes added or changed by the latest revision flash (client flashChanges):
    an INSET outline + accent tint, so edge nodes aren't clipped by #term's
    overflow and the tint reads on any background. Full strength for 40% of
    the 2.5s, then eased out */
-.node.flash-added,
-.node.flash-changed {
-  animation: node-glow 2.5s ease-out;
+.flash {
+  position: absolute;
+  animation: node-glow 2.5s ease-out forwards;
 }
 
 @keyframes node-glow {
   0%,
   40% {
     box-shadow: inset 0 0 0 2px var(--accent);
-    background-image: linear-gradient(
-      color-mix(in srgb, var(--accent) 35%, transparent),
-      color-mix(in srgb, var(--accent) 35%, transparent)
-    );
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
   }
   100% {
     box-shadow: inset 0 0 0 2px transparent;
-    background-image: linear-gradient(transparent, transparent);
+    background: transparent;
   }
 }
 
 /* reduced motion: the same inset outline + tint, static for 2.5s, then gone */
 @media (prefers-reduced-motion: reduce) {
-  .node.flash-added,
-  .node.flash-changed {
-    animation: node-hold 2.5s step-end;
+  .flash {
+    animation: node-hold 2.5s step-end forwards;
   }
 }
 
 @keyframes node-hold {
   from {
     box-shadow: inset 0 0 0 2px var(--accent);
-    background-image: linear-gradient(
-      color-mix(in srgb, var(--accent) 35%, transparent),
-      color-mix(in srgb, var(--accent) 35%, transparent)
-    );
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
   }
   to {
     box-shadow: inset 0 0 0 2px transparent;
-    background-image: linear-gradient(transparent, transparent);
+    background: transparent;
   }
 }
 
-/* annotation pin (element has a persistent note) */
-.node[data-has-annotation]::after {
+/* annotation pin (element has a persistent note), in its top-right cell. The
+   star is drawn fully inside that cell, so #term's overflow: hidden never
+   clips it (also for cells on the top row or last column). It is sized from
+   the cell via container query units, and a dark halo keeps it readable over
+   any background */
+.annotation-pin {
+  position: absolute;
+  container-type: size;
+}
+
+.annotation-pin::after {
   content: "★";
   position: absolute;
-  top: -7px;
-  left: -7px;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: var(--select);
-  font-size: 10px;
-  z-index: 3;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 8px;
+  font-size: 80cqmin;
+  line-height: 1;
+  text-shadow: 0 0 2px #000, 0 0 1px #000;
+  pointer-events: none;
 }
 
 /* dragged + committed regions */
-.region-drag,
+.canvas-overlay .region-drag,
 .region-overlay {
   position: absolute;
+  inset: auto;
   border: 1px dashed var(--select);
   background: color-mix(in srgb, var(--select) 12%, transparent);
-  pointer-events: none;
-  z-index: 4;
   border-radius: 2px;
-}
-
-/* while a region drag is live, no native text selection across the canvas */
-#term.region-dragging {
-  user-select: none;
 }
 
 .region-drag::after {
@@ -507,7 +549,7 @@ body {
   left: 0;
   color: var(--select);
   font-size: 10px;
-  font-family: "JetBrains Mono", Menlo, monospace;
+  font-family: "JetBrainsMono Nerd Font Mono", monospace;
 }
 
 .chip-region {
@@ -516,81 +558,6 @@ body {
 
 .chip-region b {
   color: var(--green);
-}
-
-.node-panel {
-  border: 1px solid var(--border);
-  border-radius: 2px;
-}
-
-/* box-drawing mode: double-line borders, no rounding */
-.unicode-borders .node-panel,
-.unicode-borders .node-button,
-.unicode-borders .node-input {
-  border-style: double;
-  border-radius: 0;
-}
-
-.panel-title {
-  position: absolute;
-  top: -1px;
-  left: 8px;
-  background: var(--term-bg);
-  padding: 0 4px;
-  color: var(--accent);
-  font-size: 13px;
-  line-height: 1;
-  transform: translateY(-50%);
-}
-
-.node-button {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--accent);
-  color: var(--accent);
-  border-radius: 2px;
-}
-
-.node-button:hover {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-.node-input {
-  border: 1px solid var(--dim);
-  display: flex;
-  align-items: center;
-  padding: 0 4px;
-}
-
-.input-label {
-  color: var(--accent);
-  margin-right: 6px;
-}
-
-.node-grid table {
-  border-collapse: collapse;
-  height: 100%;
-  width: 100%;
-  font-size: 14px;
-}
-
-.node-grid th {
-  color: var(--dim);
-  text-align: left;
-  font-weight: 600;
-  border-bottom: 1px solid var(--border);
-}
-
-.node-grid td {
-  text-align: left;
-  padding: 0;
-}
-
-.node-statusbar {
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  font-size: 14px;
 }
 
 /* revision timeline (u7): list panel + read-only preview banner */
@@ -656,4 +623,227 @@ body {
 
 #preview-banner button:hover {
   text-decoration: underline;
+}
+
+/* ======================================================================
+   vendored verbatim from @xterm/xterm 5.5.0 css/xterm.css (the server
+   serves only /style.css; no CDN). Keep in sync when bumping xterm.
+   ====================================================================== */
+/**
+ * Copyright (c) 2014 The xterm.js authors. All rights reserved.
+ * Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)
+ * https://github.com/chjj/term.js
+ * @license MIT
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ *
+ * Originally forked from (with the author's permission):
+ *   Fabrice Bellard's javascript vt100 for jslinux:
+ *   http://bellard.org/jslinux/
+ *   Copyright (c) 2011 Fabrice Bellard
+ *   The original design remains. The terminal itself
+ *   has been extended to include xterm CSI codes, among
+ *   other features.
+ */
+
+/**
+ *  Default styles for xterm.js
+ */
+
+.xterm {
+    cursor: text;
+    position: relative;
+    user-select: none;
+    -ms-user-select: none;
+    -webkit-user-select: none;
+}
+
+.xterm.focus,
+.xterm:focus {
+    outline: none;
+}
+
+.xterm .xterm-helpers {
+    position: absolute;
+    top: 0;
+    /**
+     * The z-index of the helpers must be higher than the canvases in order for
+     * IMEs to appear on top.
+     */
+    z-index: 5;
+}
+
+.xterm .xterm-helper-textarea {
+    padding: 0;
+    border: 0;
+    margin: 0;
+    /* Move textarea out of the screen to the far left, so that the cursor is not visible */
+    position: absolute;
+    opacity: 0;
+    left: -9999em;
+    top: 0;
+    width: 0;
+    height: 0;
+    z-index: -5;
+    /** Prevent wrapping so the IME appears against the textarea at the correct position */
+    white-space: nowrap;
+    overflow: hidden;
+    resize: none;
+}
+
+.xterm .composition-view {
+    /* TODO: Composition position got messed up somewhere */
+    background: #000;
+    color: #FFF;
+    display: none;
+    position: absolute;
+    white-space: nowrap;
+    z-index: 1;
+}
+
+.xterm .composition-view.active {
+    display: block;
+}
+
+.xterm .xterm-viewport {
+    /* On OS X this is required in order for the scroll bar to appear fully opaque */
+    background-color: #000;
+    overflow-y: scroll;
+    cursor: default;
+    position: absolute;
+    right: 0;
+    left: 0;
+    top: 0;
+    bottom: 0;
+}
+
+.xterm .xterm-screen {
+    position: relative;
+}
+
+.xterm .xterm-screen canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+}
+
+.xterm .xterm-scroll-area {
+    visibility: hidden;
+}
+
+.xterm-char-measure-element {
+    display: inline-block;
+    visibility: hidden;
+    position: absolute;
+    top: 0;
+    left: -9999em;
+    line-height: normal;
+}
+
+.xterm.enable-mouse-events {
+    /* When mouse events are enabled (eg. tmux), revert to the standard pointer cursor */
+    cursor: default;
+}
+
+.xterm.xterm-cursor-pointer,
+.xterm .xterm-cursor-pointer {
+    cursor: pointer;
+}
+
+.xterm.column-select.focus {
+    /* Column selection mode */
+    cursor: crosshair;
+}
+
+.xterm .xterm-accessibility:not(.debug),
+.xterm .xterm-message {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    z-index: 10;
+    color: transparent;
+    pointer-events: none;
+}
+
+.xterm .xterm-accessibility-tree:not(.debug) *::selection {
+  color: transparent;
+}
+
+.xterm .xterm-accessibility-tree {
+  user-select: text;
+  white-space: pre;
+}
+
+.xterm .live-region {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+.xterm-dim {
+    /* Dim should not apply to background, so the opacity of the foreground color is applied
+     * explicitly in the generated class and reset to 1 here */
+    opacity: 1 !important;
+}
+
+.xterm-underline-1 { text-decoration: underline; }
+.xterm-underline-2 { text-decoration: double underline; }
+.xterm-underline-3 { text-decoration: wavy underline; }
+.xterm-underline-4 { text-decoration: dotted underline; }
+.xterm-underline-5 { text-decoration: dashed underline; }
+
+.xterm-overline {
+    text-decoration: overline;
+}
+
+.xterm-overline.xterm-underline-1 { text-decoration: overline underline; }
+.xterm-overline.xterm-underline-2 { text-decoration: overline double underline; }
+.xterm-overline.xterm-underline-3 { text-decoration: overline wavy underline; }
+.xterm-overline.xterm-underline-4 { text-decoration: overline dotted underline; }
+.xterm-overline.xterm-underline-5 { text-decoration: overline dashed underline; }
+
+.xterm-strikethrough {
+    text-decoration: line-through;
+}
+
+.xterm-screen .xterm-decoration-container .xterm-decoration {
+	z-index: 6;
+	position: absolute;
+}
+
+.xterm-screen .xterm-decoration-container .xterm-decoration.xterm-decoration-top-layer {
+	z-index: 7;
+}
+
+.xterm-decoration-overview-ruler {
+    z-index: 8;
+    position: absolute;
+    top: 0;
+    right: 0;
+    pointer-events: none;
+}
+
+.xterm-decoration-top {
+    z-index: 2;
+    position: relative;
 }

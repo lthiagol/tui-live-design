@@ -26,6 +26,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "^2.6.2",
+    "@xterm/xterm": "5.5.0",
     "ws": "^8.18.0",
     "zod": "^3.25.76"
   },

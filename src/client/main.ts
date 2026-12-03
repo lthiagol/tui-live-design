@@ -6,11 +6,24 @@ import type {
   SelectionRef,
   ServerMessage,
   ThreadEntry,
-  TuiNode,
   TuiSpec,
   UserMessage,
 } from "../shared/spec.js";
+import { Terminal } from "@xterm/xterm";
 import { changedNodeIds, type SpecDiff } from "../shared/diff.js";
+import { renderToCells, type CellGrid } from "../shared/cells.js";
+import { gridToAnsi } from "../shared/ansi.js";
+import {
+  annotationPins,
+  hoverNote,
+  cellFromPoint,
+  cssRect,
+  findNode,
+  flashRects,
+  ownerAt,
+  selectionBadges,
+  type CellSize,
+} from "../shared/canvas.js";
 import { themeByName } from "../shared/themes.js";
 import { isValidDesignName, DESIGN_PATH_RE } from "../shared/names.js";
 import { TERMINAL_PRESETS, guideBoxes, presetFor } from "../shared/terminals.js";
@@ -39,42 +52,23 @@ if (TOKEN) {
   }
 }
 
-const CELL = measureCell() as { w: number; h: number };
+// e3b: the canvas IS a terminal. xterm.js draws gridToAnsi(renderToCells(spec));
+// an overlay layer (pointer-events: none) draws selection/regions/flash/pins/
+// guides/cell grid in cell coordinates, and a transparent interaction layer on
+// top receives every pointer event — xterm itself never sees them.
 
-// L5: re-measure once webfonts finish loading (async font load skews the grid)
-document.fonts?.ready.then(() => {
-  const fresh = measureCell();
-  if (Math.abs(fresh.w - CELL.w) > 0.01 || Math.abs(fresh.h - CELL.h) > 0.01) {
-    CELL.w = fresh.w;
-    CELL.h = fresh.h;
-    const shown = shownSpec();
-    if (shown) render(shown); // D1: a re-render during preview redraws the preview
-  }
-});
+const FONT_FAMILY = "'JetBrainsMono Nerd Font Mono', monospace";
+const FONT_SIZE = 16;
 
-function measureCell(): { w: number; h: number } {
-  const probe = document.createElement("span");
-  probe.textContent = "M".repeat(10);
-  probe.style.cssText =
-    "position:absolute;visibility:hidden;white-space:pre;font:16px/1 'JetBrains Mono','Fira Code',Menlo,monospace;";
-  document.body.appendChild(probe);
-  const w = probe.getBoundingClientRect().width / 10;
-  const h = probe.getBoundingClientRect().height;
-  probe.remove();
-  return { w, h };
-}
+/** cell size in unscaled CSS px, measured from the rendered xterm screen */
+const CELL: CellSize = { w: FONT_SIZE * 0.6, h: FONT_SIZE };
 
 function px(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function rectStyle(r: CellRect): Partial<CSSStyleDeclaration> {
-  return {
-    left: `${px(r.x * CELL.w)}px`,
-    top: `${px(r.y * CELL.h)}px`,
-    width: `${px(r.w * CELL.w)}px`,
-    height: `${px(r.h * CELL.h)}px`,
-  };
+function rectCss(r: CellRect): string {
+  return cssRect(r, CELL);
 }
 
 // ---------------------------------------------------------------- renderer
@@ -82,6 +76,132 @@ function rectStyle(r: CellRect): Partial<CSSStyleDeclaration> {
 const termEl = document.getElementById("term") as HTMLElement;
 const stageEl = document.getElementById("stage") as HTMLElement;
 const scalerEl = document.getElementById("term-scaler") as HTMLElement;
+
+/** xterm mounts here (bottom layer; the theme bg is painted on #term behind it) */
+const xtermHost = document.createElement("div");
+xtermHost.className = "xterm-host";
+/** everything drawn over the text; pointer-events: none */
+const overlayEl = document.createElement("div");
+overlayEl.className = "canvas-overlay";
+/** transparent, topmost: receives all pointer events */
+const hitEl = document.createElement("div");
+hitEl.className = "hit-layer";
+termEl.append(xtermHost, overlayEl, hitEl);
+
+let term: Terminal | null = null;
+/** the grid currently on screen (live or preview) — the hit map */
+let shownGrid: CellGrid | null = null;
+
+/** CELL from the xterm screen: its unscaled size divided by cols/rows.
+ * getBoundingClientRect is post-transform, so divide the scale back out.
+ * Returns true when CELL changed. */
+function measureCell(): boolean {
+  if (!term) return false;
+  const screen = xtermHost.querySelector<HTMLElement>(".xterm-screen");
+  if (!screen) return false;
+  const r = screen.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0 || scale <= 0) return false;
+  const w = r.width / scale / term.cols;
+  const h = r.height / scale / term.rows;
+  if (Math.abs(w - CELL.w) < 0.01 && Math.abs(h - CELL.h) < 0.01) return false;
+  CELL.w = w;
+  CELL.h = h;
+  return true;
+}
+
+/** fonts (both weights) must be loaded before xterm opens: it measures glyphs at open */
+const fontsLoaded: Promise<unknown> = document.fonts
+  ? Promise.all([
+      document.fonts.load(`400 ${FONT_SIZE}px ${FONT_FAMILY}`),
+      document.fonts.load(`700 ${FONT_SIZE}px ${FONT_FAMILY}`),
+    ]).catch(() => undefined)
+  : Promise.resolve();
+
+void fontsLoaded.then(() => {
+  const themeFg = themeByName(shownSpec()?.theme).colors.fg;
+  term = new Terminal({
+    cols: 80,
+    rows: 24,
+    fontFamily: FONT_FAMILY,
+    fontSize: FONT_SIZE,
+    lineHeight: 1,
+    letterSpacing: 0,
+    cursorBlink: false,
+    disableStdin: true,
+    scrollback: 0,
+    allowTransparency: true,
+    theme: { background: "rgba(0,0,0,0)", foreground: themeFg },
+  });
+  term.open(xtermHost);
+  // display only: keep xterm's helper textarea out of tab order/a11y, and let
+  // every key propagate to the page (Esc etc.) instead of being cancelled
+  xtermHost.inert = true;
+  term.attachCustomKeyEventHandler(() => false);
+  term.write("\x1b[?25l");
+  // the screen element is resized by xterm (possibly async): re-fit on every change
+  const screen = xtermHost.querySelector<HTMLElement>(".xterm-screen");
+  if (screen && typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => {
+      if (measureCell()) layout();
+    }).observe(screen);
+  }
+  const shown = shownSpec();
+  if (shown) render(shown);
+  measureCell();
+  layout();
+});
+
+function render(spec: TuiSpec) {
+  flashEl.replaceChildren(); // flashes belong to the previously shown spec
+  applyTheme(spec);
+  shownGrid = renderToCells(spec);
+  if (term) {
+    const t = themeByName(spec.theme).colors;
+    if (term.options.theme?.foreground !== t.fg) {
+      term.options.theme = { background: "rgba(0,0,0,0)", foreground: t.fg };
+    }
+    if (term.cols !== spec.term.cols || term.rows !== spec.term.rows) {
+      term.resize(spec.term.cols, spec.term.rows);
+    }
+    // autowrap off: an over-wide row (wide chars) clips in place, never wraps/scrolls
+    term.write("\x1b[?7l\x1b[?25l" + gridToAnsi(shownGrid));
+    measureCell();
+  }
+  // spec may have changed under our selection — prune ids that no longer exist
+  for (const id of [...selected]) {
+    if (!currentSpec || !findNode(currentSpec.root, id)) {
+      selected.delete(id);
+    }
+  }
+  layout();
+  renderChips();
+}
+
+/** size #term to the shown spec and redraw every overlay at the current CELL */
+function layout() {
+  const spec = shownSpec();
+  if (!spec) return;
+  termEl.style.width = `${px(spec.term.cols * CELL.w)}px`;
+  termEl.style.height = `${px(spec.term.rows * CELL.h)}px`;
+  const tile = `${px(CELL.w)}px ${px(CELL.h)}px`;
+  gridEl.style.backgroundSize = `${tile}, ${tile}, 100% 100%, 100% 100%`;
+  renderGuides(spec);
+  renderPins(spec);
+  syncSelectionOverlays();
+  applyScale(); // spec dims or CELL size may have changed — recompute fit
+}
+
+/** Push theme preset colors into the CSS custom properties. */
+function applyTheme(spec: TuiSpec) {
+  const t = themeByName(spec.theme).colors;
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty("--term-bg", t.bg);
+  rootStyle.setProperty("--fg", t.fg);
+  rootStyle.setProperty("--accent", t.accent);
+  rootStyle.setProperty("--dim", t.dim);
+  rootStyle.setProperty("--border", t.border);
+  rootStyle.setProperty("--select", t.selection);
+}
 
 // -------------------------------------------------- fit-to-viewport scaling
 
@@ -129,7 +249,7 @@ function shownSpec(): TuiSpec | null {
   return previewRev !== null ? previewSpec : currentSpec;
 }
 
-/** Apply the current mode to #term + #term-scaler. Called from render() (spec
+/** Apply the current mode to #term + #term-scaler. Called from layout() (spec
  * or CELL size may have changed), on window resize, and on mode toggle. */
 function applyScale() {
   // D1: scale the spec that is actually drawn, not the live one, while previewing
@@ -161,13 +281,16 @@ fitToggle.addEventListener("click", () => {
 applyFitUi();
 
 window.addEventListener("resize", () => {
-  if (fitMode) applyScale();
+  if (measureCell()) layout();
+  else if (fitMode) applyScale();
 });
 
 // ------------------------------------------------------- cell-grid overlay
 
-/** faint cell-matrix overlay painted UNDER the nodes (pointer-events: none);
- *  lives inside #term so a future CSS-transform zoom scales it for free. */
+/** faint cell-matrix overlay, drawn ABOVE the text at low alpha (every cell
+ *  carries an opaque truecolor bg in the ANSI stream, so a layer behind the
+ *  transparent terminal would be hidden). Inside #term, so the fit transform
+ *  scales it for free. */
 const gridEl = document.createElement("div");
 gridEl.className = "cell-grid";
 
@@ -201,7 +324,7 @@ applyGrid();
 // ------------------------------------------------------- size-guides overlay
 
 /** dashed outlines of the presets a smaller terminal would cut (guideBoxes);
- *  rebuilt on every render so spec size and CELL changes are picked up. */
+ *  rebuilt on every layout so spec size and CELL changes are picked up. */
 const guidesEl = document.createElement("div");
 guidesEl.className = "size-guides";
 
@@ -249,129 +372,56 @@ guidesToggle.addEventListener("click", () => {
 });
 applyGuidesUi();
 
-function styleOf(node: TuiNode): Partial<CSSStyleDeclaration> {
-  const s = node.style ?? {};
-  const out: Partial<CSSStyleDeclaration> = {};
-  if (s.fg) out.color = s.fg;
-  if (s.bg) out.background = s.bg;
-  if (s.bold) out.fontWeight = "700";
-  if (s.dim) out.opacity = "0.6";
-  return out;
+// ------------------------------------------------------- other overlays
+
+/** annotation pins (top-right cell of each annotated element) */
+const pinsEl = document.createElement("div");
+pinsEl.className = "pins";
+/** selection outlines + numbered badges */
+const selEl = document.createElement("div");
+selEl.className = "selection";
+/** committed regions */
+const regionsEl = document.createElement("div");
+regionsEl.className = "regions";
+/** dashed outline of the element under the pointer */
+const hoverEl = document.createElement("div");
+hoverEl.className = "hover-outline";
+hoverEl.style.display = "none";
+/** change flashes (removed when their animation ends) */
+const flashEl = document.createElement("div");
+flashEl.className = "flashes";
+/** the in-progress drag */
+const dragEl = document.createElement("div");
+dragEl.className = "region-drag";
+dragEl.style.display = "none";
+
+// paint order: grid, guides, hover, flashes, pins, selection, regions, drag
+overlayEl.append(gridEl, guidesEl, hoverEl, flashEl, pinsEl, selEl, regionsEl, dragEl);
+
+function renderPins(spec: TuiSpec) {
+  pinsEl.replaceChildren(
+    ...annotationPins(spec.root).map((p) => {
+      const el = document.createElement("div");
+      el.className = "annotation-pin";
+      el.style.cssText = rectCss({ x: p.x, y: p.y, w: 1, h: 1 });
+      return el;
+    }),
+  );
 }
 
-function renderNode(node: TuiNode): HTMLElement {
-  const el = document.createElement("div");
-  el.className = `node node-${node.kind}`;
-  el.dataset.id = node.id;
-  el.dataset.kind = node.kind;
-  Object.assign(el.style, rectStyle(node.rect), styleOf(node));
-  if (node.annotation) {
-    el.dataset.hasAnnotation = "1";
-    el.title = node.annotation; // native hover tooltip
-  }
-
-  switch (node.kind) {
-    case "panel": {
-      if (node.title) {
-        const t = document.createElement("span");
-        t.className = "panel-title";
-        t.textContent = node.title;
-        el.appendChild(t);
-      }
-      break;
-    }
-    case "button":
-      el.textContent = node.title ?? node.content ?? "";
-      break;
-    case "input": {
-      const label = document.createElement("span");
-      label.className = "input-label";
-      label.textContent = node.title ?? ">";
-      const value = document.createElement("span");
-      value.className = "input-value";
-      value.textContent = node.focused ? "▏" : "";
-      el.append(label, value);
-      break;
-    }
-    case "grid": {
-      const table = document.createElement("table");
-      const head = document.createElement("tr");
-      for (const c of node.data?.columns ?? []) {
-        const th = document.createElement("th");
-        th.textContent = c;
-        head.appendChild(th);
-      }
-      table.appendChild(head);
-      for (const row of node.data?.rows ?? []) {
-        const tr = document.createElement("tr");
-        for (const cell of row) {
-          const td = document.createElement("td");
-          td.textContent = cell;
-          tr.appendChild(td);
-        }
-        table.appendChild(tr);
-      }
-      el.appendChild(table);
-      break;
-    }
-    case "statusbar":
-      el.textContent = node.content ?? "";
-      break;
-    default:
-      if (node.content) el.textContent = node.content;
-  }
-
-  for (const child of node.children ?? []) {
-    el.appendChild(renderNode(child));
-  }
-  return el;
-}
-
-function render(spec: TuiSpec) {
-  applyTheme(spec);
-  termEl.classList.toggle("unicode-borders", spec.boxDrawing === true);
-  termEl.style.width = `${px(spec.term.cols * CELL.w)}px`;
-  termEl.style.height = `${px(spec.term.rows * CELL.h)}px`;
-  termEl.replaceChildren(renderNode(spec.root));
-  // grid goes first so it paints under every .node (same stacking level, DOM order)
-  termEl.prepend(gridEl);
-  const tile = `${px(CELL.w)}px ${px(CELL.h)}px`;
-  gridEl.style.backgroundSize = `${tile}, ${tile}, 100% 100%, 100% 100%`;
-  // replaceChildren orphans guidesEl and dragEl — re-attach both (guides under the drag)
-  renderGuides(spec);
-  termEl.append(guidesEl);
-  termEl.append(dragEl);
-  applyScale(); // spec dims or CELL size may have changed — recompute fit
-  // spec may have changed under our selection — prune ids that no longer exist
-  for (const id of [...selected]) {
-    if (!currentSpec || !findNode(currentSpec.root, id)) {
-      selected.delete(id);
-    }
-  }
-  syncSelection();
-}
-
-/** Glow the nodes a revision added or changed (CSS fades the classes out). */
+/** Glow the nodes a revision added or changed (CSS fades them out). */
 function flashChanges(diff: SpecDiff) {
-  const flash = new Map<string, string>();
-  for (const id of diff.changed) flash.set(id, "flash-changed");
-  for (const id of diff.added) flash.set(id, "flash-added");
-  for (const el of termEl.querySelectorAll<HTMLElement>(".node")) {
-    const cls = flash.get(el.dataset.id ?? "");
-    if (cls) el.classList.add(cls);
+  const spec = shownSpec();
+  if (!spec) return;
+  for (const f of flashRects(spec.root, diff)) {
+    const el = document.createElement("div");
+    el.className = `flash ${f.cls}`;
+    el.style.cssText = rectCss(f.rect);
+    el.addEventListener("animationend", () => el.remove());
+    // fallback: animation-less environments never fire animationend
+    setTimeout(() => el.remove(), 3000);
+    flashEl.appendChild(el);
   }
-}
-
-/** Push theme preset colors into the CSS custom properties. */
-function applyTheme(spec: TuiSpec) {
-  const t = themeByName(spec.theme).colors;
-  const rootStyle = document.documentElement.style;
-  rootStyle.setProperty("--term-bg", t.bg);
-  rootStyle.setProperty("--fg", t.fg);
-  rootStyle.setProperty("--accent", t.accent);
-  rootStyle.setProperty("--dim", t.dim);
-  rootStyle.setProperty("--border", t.border);
-  rootStyle.setProperty("--select", t.selection);
 }
 
 // ---------------------------------------------------------------- selection
@@ -381,52 +431,34 @@ const selected = new Set<string>();
 /** dragged regions, in draw order */
 const regions: CellRect[] = [];
 
-/** overlay div for the in-progress drag + committed regions */
-const dragEl = document.createElement("div");
-dragEl.className = "region-drag";
-dragEl.style.display = "none";
-termEl.appendChild(dragEl);
-
-function findNode(root: TuiNode, id: string): TuiNode | null {
-  if (root.id === id) return root;
-  for (const child of root.children ?? []) {
-    const hit = findNode(child, id);
-    if (hit) return hit;
-  }
-  return null;
-}
-
 /** Reflect the selected set onto the canvas (badges) and composer (chips). */
 function syncSelection() {
-  const ids = [...selected];
-  for (const el of termEl.querySelectorAll(".node")) {
-    const id = (el as HTMLElement).dataset.id!;
-    const idx = ids.indexOf(id);
-    el.classList.toggle("selected", idx >= 0);
-    if (idx >= 0) {
-      el.setAttribute("data-sel", String(idx + 1));
-    } else {
-      el.removeAttribute("data-sel");
-    }
-  }
-  syncRegionOverlays();
+  syncSelectionOverlays();
   renderChips();
 }
 
-/** committed region overlays on the canvas */
-function syncRegionOverlays() {
-  for (const el of termEl.querySelectorAll(".region-overlay")) el.remove();
-  regions.forEach((r, i) => {
-    const el = document.createElement("div");
-    el.className = "region-overlay";
-    el.style.cssText = `${cssRect(r)};`;
-    el.dataset.region = String(i + 1);
-    termEl.appendChild(el);
-  });
-}
-
-function cssRect(r: CellRect): string {
-  return `left:${px(r.x * CELL.w)}px;top:${px(r.y * CELL.h)}px;width:${px(r.w * CELL.w)}px;height:${px(r.h * CELL.h)}px`;
+/** selection outlines + committed region overlays, at the current CELL */
+function syncSelectionOverlays() {
+  const spec = shownSpec();
+  selEl.replaceChildren(
+    ...(spec ? selectionBadges(spec.root, [...selected]) : []).map((b) => {
+      const el = document.createElement("div");
+      el.className = "sel-outline";
+      el.style.cssText = rectCss(b.rect);
+      el.dataset.sel = String(b.n);
+      return el;
+    }),
+  );
+  regionsEl.replaceChildren(
+    ...regions.map((r, i) => {
+      const el = document.createElement("div");
+      el.className = "region-overlay";
+      el.style.cssText = rectCss(r);
+      el.dataset.region = String(i + 1);
+      return el;
+    }),
+  );
+  if (lastDragRect) dragEl.style.cssText = `${rectCss(lastDragRect)};display:block`;
 }
 
 function renderChips() {
@@ -481,14 +513,30 @@ function renderChips() {
   });
 }
 
-/** the node under a pointer event, or null for empty space. The root node
- * covers the whole terminal, so a hit on it is empty space too. */
-function hitNode(ev: Event): HTMLElement | null {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>(".node");
-  return el && el.dataset.kind !== "root" ? el : null;
+function cellFromEvent(ev: MouseEvent): { cx: number; cy: number } {
+  // getBoundingClientRect is POST-transform: frame is the VISUAL (scaled)
+  // rect, so pointer offsets are visual px — divide by the SCALED cell size.
+  const frame = hitEl.getBoundingClientRect();
+  const spec = shownSpec();
+  return cellFromPoint(
+    ev.clientX - frame.left,
+    ev.clientY - frame.top,
+    CELL,
+    scale,
+    spec?.term.cols ?? Number.MAX_SAFE_INTEGER,
+    spec?.term.rows ?? Number.MAX_SAFE_INTEGER,
+  );
 }
 
-termEl.addEventListener("click", (ev) => {
+/** the element id under a pointer event (hit map of the grid on screen), or
+ * null for empty space — root owns no cells */
+function hitId(ev: MouseEvent): string | null {
+  if (!shownGrid) return null;
+  const { cx, cy } = cellFromEvent(ev);
+  return ownerAt(shownGrid, cx, cy);
+}
+
+hitEl.addEventListener("click", (ev) => {
   // the browser fires click after the mouseup that ended a region drag —
   // that click must not wipe the region just committed
   if (suppressNextClick) {
@@ -496,12 +544,11 @@ termEl.addEventListener("click", (ev) => {
     return;
   }
   if (!currentSpec || previewRev !== null) return;
-  const target = hitNode(ev);
-  if (!target) {
+  const id = hitId(ev);
+  if (!id) {
     clearSelection();
     return;
   }
-  const id = target.dataset.id!;
   if (selected.has(id)) selected.delete(id);
   else selected.add(id);
   syncSelection();
@@ -525,16 +572,6 @@ let lastDragRect: CellRect | null = null;
 /** set by mouseup when it commits a region; consumed by the click that follows */
 let suppressNextClick = false;
 
-function cellFromEvent(ev: MouseEvent): { cx: number; cy: number } {
-  // getBoundingClientRect is POST-transform: frame is the VISUAL (scaled)
-  // rect, so pointer offsets are visual px — divide by the SCALED cell size.
-  const frame = termEl.getBoundingClientRect();
-  return {
-    cx: Math.max(0, Math.floor((ev.clientX - frame.left) / (CELL.w * scale))),
-    cy: Math.max(0, Math.floor((ev.clientY - frame.top) / (CELL.h * scale))),
-  };
-}
-
 /** drops the gesture without committing: used when no mouseup will arrive
  * (window lost focus, button released outside the window) */
 function cancelDrag() {
@@ -544,7 +581,7 @@ function cancelDrag() {
   lastDragRect = null;
 }
 
-termEl.addEventListener("mousedown", (ev) => {
+hitEl.addEventListener("mousedown", (ev) => {
   // every press starts a fresh gesture: a stale flag from an earlier drag
   // whose click never fired must not swallow this one's click
   suppressNextClick = false;
@@ -556,7 +593,25 @@ termEl.addEventListener("mousedown", (ev) => {
   dragStart = cellFromEvent(ev);
 });
 
-termEl.addEventListener("mousemove", (ev) => {
+/** hover: outline + annotation tooltip of the element under the pointer */
+function updateHover(ev: MouseEvent) {
+  const id = dragStart ? null : hitId(ev);
+  const spec = shownSpec();
+  const node = id && spec ? findNode(spec.root, id) : null;
+  hitEl.title = spec && !dragStart ? hoverNote(spec.root, id) : "";
+  hitEl.classList.toggle("over-node", node !== null);
+  if (node) hoverEl.style.cssText = `${rectCss(node.rect)};display:block`;
+  else hoverEl.style.display = "none";
+}
+
+hitEl.addEventListener("mouseleave", () => {
+  hitEl.title = "";
+  hitEl.classList.remove("over-node");
+  hoverEl.style.display = "none";
+});
+
+hitEl.addEventListener("mousemove", (ev) => {
+  updateHover(ev);
   if (!dragStart) return;
   // the button is no longer held: its mouseup was missed, so end the gesture
   if ((ev.buttons & 1) === 0) {
@@ -577,8 +632,7 @@ termEl.addEventListener("mousemove", (ev) => {
     w: Math.abs(cx - dragStart.cx) + 1,
     h: Math.abs(cy - dragStart.cy) + 1,
   };
-  dragEl.style.display = "block";
-  dragEl.style.cssText = `${cssRect(lastDragRect)};display:block`;
+  dragEl.style.cssText = `${rectCss(lastDragRect)};display:block`;
   dragEl.dataset.label = `${lastDragRect.w}×${lastDragRect.h}`;
 });
 
@@ -595,6 +649,7 @@ window.addEventListener("mouseup", () => {
 });
 
 window.addEventListener("blur", cancelDrag);
+
 
 // ---------------------------------------------------------------- composer
 
