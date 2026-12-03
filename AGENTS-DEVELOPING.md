@@ -4,6 +4,10 @@ You are an agent modifying, reviewing, testing, or building the
 tui-live-design server/client itself. Read `AGENTS.md` first (project
 overview + non-negotiables); this file is the technical depth.
 
+**Starting a session:** read `TODO.txt` (backlog, statuses, suggested next
+item) and the top of `CHANGELOG.md` (what shipped recently) before
+proposing or starting work.
+
 ## Stack & layout
 
 TypeScript everywhere. Node server (no framework): `node:http` + `ws` +
