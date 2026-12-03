@@ -45,28 +45,6 @@ Rendering
   Targets, in order: Charm (first exporter), plain shell, ratatui.
   Build on top of the terminal emulation work.
 
-[next] Real terminal emulation (cell buffer + xterm.js)  (groomed 2026-12-02)
-  Why: the canvas is HTML boxes imitating a terminal; box-drawing joins,
-  clipping, wrapping and colour limits are approximate, and canvas / PNG /
-  preview.txt are three renderers that drift.
-  Decided:
-  - Cell buffer: spec -> grid of {char, fg, bg, attrs} + hit map
-    (cell -> element id). Real box-drawing, clipping, one renderer for
-    canvas, screenshot (get_screenshot / preview.png) and preview.txt.
-  - Cell buffer -> ANSI stream -> xterm.js canvas. REPLACES the HTML
-    canvas outright (no classic toggle). Clicks, region drag, selection,
-    change highlight, size guides, preview mode keep working via the hit
-    map and an overlay layer.
-  - customHtml is REMOVED from the spec (validator rejects it).
-  - Font: bundled JetBrainsMono Nerd Font Mono (regular + bold), served
-    by the canvas (CSP-safe). Nerd Font icons render single-width.
-    New spec flag `nerdFont` (default false): when false, the validator
-    warns on Nerd Font / private-use glyphs.
-  - `make preview [design]`: streams the same ANSI live into the
-    terminal you run it in (e.g. Moshi on iPad), redrawing on each rev.
-  Done when: all of the above works on the live canvas and in a real
-  terminal via make preview; gate passes.
-
 [idea] Bigger widget set
   Why: real TUIs need list, tabs, progress/gauge, tree, checkbox,
   spinner, modal/dialog, separator, scrollbar; styles need italic,

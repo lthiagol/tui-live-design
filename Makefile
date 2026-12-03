@@ -15,7 +15,7 @@ URL ?= http://127.0.0.1:7422
 MCP   := $(URL)/mcp
 AUTH  := -H "Authorization: Bearer $(TOKEN)" -H "content-type: application/json" -H "accept: application/json, text/event-stream"
 
-.PHONY: help install build test test-watch typecheck check dev serve install-service start stop status restart logs url token measure bundle mcp-save mcp-load mcp-list clean
+.PHONY: help install build test test-watch typecheck check dev serve install-service start stop status restart logs url token measure preview bundle mcp-save mcp-load mcp-list clean
 
 help: ## show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -154,6 +154,9 @@ token: ## print the auth token
 
 measure: ## measure this terminal's size: make measure ARGS="--watch --apply [design]"
 	@TUI_URL=$(URL) node_modules/.bin/tsx scripts/measure.ts $(ARGS)
+
+preview: ## show a design live in this terminal: make preview ARGS="[design] [--once]"
+	@TUI_URL=$(URL) node_modules/.bin/tsx scripts/preview.ts $(ARGS)
 
 bundle: ## export the deliverable bundle: make bundle NAME=my-design
 	@if [ -z "$(NAME)" ]; then echo "usage: make bundle NAME=my-design"; exit 1; fi

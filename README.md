@@ -40,6 +40,14 @@ to print its cols×rows and matching preset. `make measure ARGS="--watch --apply
 keeps reprinting on every resize and resizes that canvas design to match
 (a shrink that would cut elements is refused, with the element ids listed).
 
+### See a design in your terminal
+
+`make preview ARGS=mydesign` streams the design into the terminal you run it in,
+drawn with the same renderer as the canvas, and redraws it on every revision
+and on terminal resize. `q` or Ctrl+C quits and restores the terminal.
+`make preview ARGS="mydesign --once"` prints one frame and exits; piping
+stdout does the same. The design is clipped to the terminal, with a status line.
+
 ## The workflow
 
 1. The agent asks which runtime your real TUI will target (Textual, ratatui,

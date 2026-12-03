@@ -2,6 +2,11 @@
 
 Shipped work only. Planned work lives in `TODO.txt` until it ships.
 
+## 2026-12-03
+
+### Added
+- `make preview ARGS="[design] [--once]"`: shows a design live in the terminal you run it in (e.g. Moshi on iPad), same renderer as the canvas; redraws on every revision and resize, clips to small terminals, reconnects, and always restores the terminal on exit. Completes real terminal emulation.
+
 ## 2026-12-02
 
 ### Added
