@@ -11,6 +11,9 @@ How this file works
     groomed  — scope and done-when agreed; ready to build
     next     — groomed and picked as the next thing to build
 - Order within a section = priority.
+- Suggested next (2026-12-03): groom "Target profiles" (Charm first) with
+  the user — scope the first cut and whether the Charm exporter is in
+  it — or "Bigger widget set" first if the user prefers.
 - Items the project deliberately defers (AGENTS-DEVELOPING.md,
   "Deliberately deferred") stay there, not here.
 
@@ -63,6 +66,8 @@ Server / tooling
 Docs
 ----
 
-[groomed] .review/ references
-  Why: docs point at .review/ which is gitignored and absent from the
-  repo. Decided: drop the references (history = git + CHANGELOG).
+[idea] Deferred list: L6 is obsolete
+  Why: AGENTS-DEVELOPING.md defers "L6: full-DOM rebuild per spec update";
+  the canvas is now xterm.js fed by the cell buffer, so there is no DOM
+  to rebuild. Decide with the user whether to delete or reword it (the
+  deferred list is only changed deliberately).

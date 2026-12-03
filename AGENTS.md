@@ -35,6 +35,6 @@ Read the ONE file that matches your task, before doing anything:
 `src/client/main.ts` (browser canvas + inbox thread) ·
 `src/shared/` (spec types, patch ops, renderers, themes — used by both sides) ·
 `tests/` (vitest invariant suite — `make test`) ·
-`.review/` (three completed review rounds; read before touching
-security/concurrency code) · `designs/`+`sessions/`+`exports/` (persisted
+`scripts/` (`make measure`, `make preview`) ·
+`TODO.txt` (backlog) + `CHANGELOG.md` (shipped) · `designs/`+`sessions/`+`exports/` (persisted
 state — gitignored).

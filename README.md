@@ -70,8 +70,7 @@ stdout does the same. The design is clipped to the terminal, with a status line.
 - **Token auth** on everything (the canvas can inject context into coding
   agents — it is deliberately not anonymous)
 - **Validation with actionable errors** — agents self-correct in one round trip
-- **39-test invariant suite** (`make test`), three completed agent-run review
-  rounds (`.review/`)
+- **Invariant test suite** (`make test`)
 
 ## Docs
 

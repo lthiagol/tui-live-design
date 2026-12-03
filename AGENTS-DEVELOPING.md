@@ -51,13 +51,19 @@ tests/        vitest invariant suite
 
 ## Workflow
 
-- `make check` before committing (typecheck incl. `tests/` + 39 tests).
+- `make check` before committing (typecheck incl. `tests/` + the vitest suite).
   `make help` lists everything (dev/restart/logs/url/bundle/mcp-save…).
 - The server runs as launchd service `com.tui-live-design.canvas` (macOS;
   logs at `/tmp/tui-live-design.*`) or systemd user unit
   `tui-live-design.service` (Linux; `make install-service` once, logs via
   `make logs`). Restart with `make restart` after server changes.
 - Client changes need `npm run build` (or `make dev` for watchers).
+- Workflow: commit straight to `main` and push (no PRs). Plan in
+  `TODO.txt`, record shipped work in `CHANGELOG.md` (and delete it from TODO).
+- Test changes against a throwaway server (`PORT=79xx HOST=127.0.0.1`) run
+  from a temp copy of the repo with `node_modules` symlinked, not copied;
+  never restart or write to the live service while it is in use, and delete
+  temp copies afterwards (/tmp is a small tmpfs).
 - Verification beyond unit tests is done with curl/node one-liners against
   the live server (token via `.design-token`) — see examples in this
   project's chat history style: initialize → notifications/initialized →
@@ -65,10 +71,11 @@ tests/        vitest invariant suite
 
 ## Review history — read before security/concurrency work
 
-`.review/findings.md`, `findings-2.md`, `findings-3.md` — three completed
-rounds (agent-designed agent-reviewed): auth/token design, waiter queue
-races, migration guarding, session materialization. Their "verified fixed"
-sections double as a map of where the bodies are buried.
+History lives in `git log` and `CHANGELOG.md`. Code comments tagged like
+`C1`, `R2-M2`, `R3-L1` cite findings from three early review rounds (auth/token
+design, waiter-queue races, migration guarding, session materialization);
+the tagged code is where the subtle invariants live — read it before
+changing nearby security or concurrency code.
 
 ## Deliberately deferred — do NOT fix opportunistically
 
